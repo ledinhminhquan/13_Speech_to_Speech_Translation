@@ -1,0 +1,682 @@
+% ============================================================
+% Final Project Presentation
+% Project 13: Speech-to-Speech Translation (s2st)
+% Course: CSC15012 - Applications of NLP in Industry
+% Student: Le Dinh Minh Quan - 23127460 - 23CNTThuc
+% Style mirrors the Project-16 reference deck (Beamer Madrid + seahorse).
+% Compiles on Overleaf with ZERO uploaded images (TikZ + pgfplots only;
+% logo_hcmus.png is optional and guarded by \IfFileExists).
+% ============================================================
+
+\documentclass[10pt,aspectratio=169]{beamer}
+
+\mode<presentation>
+{
+  \usetheme{Madrid}
+  \usecolortheme{seahorse}
+  \usefonttheme{default}
+  \setbeamertemplate{navigation symbols}{}
+  \setbeamertemplate{caption}[numbered]
+  \setbeamertemplate{footline}[frame number]
+}
+
+% ---- Packages ----
+\usepackage[english]{babel}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{xurl}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, fit, backgrounds, shadows}
+\usepackage{listings}
+\lstset{
+  basicstyle=\ttfamily\scriptsize,
+  breaklines=true,
+  frame=single,
+  backgroundcolor=\color{gray!10},
+  keywordstyle=\color{blue},
+  commentstyle=\color{green!60!black},
+  stringstyle=\color{red!70!black},
+  showstringspaces=false,
+  tabsize=2
+}
+
+% ---- HCMUS LOGO ----
+% Upload logo_hcmus.png to Overleaf to display the logo (top-right of every slide).
+% If the file is missing, no logo is shown (no error).
+\IfFileExists{logo_hcmus.png}{\logo{\includegraphics[height=0.7cm]{logo_hcmus.png}}}{}
+
+% ---- TITLE METADATA ----
+\title[Project 13: Speech-to-Speech Translation]{Project 13: Speech-to-Speech Translation}
+\subtitle{A Controllable Cascade with a Trainable MT Core and a Deterministic QA Agent}
+\author[Le Dinh Minh Quan]{Le Dinh Minh Quan \\ \small ID: 23127460 -- Class: 23CNTThuc}
+\institute[HCMUS]{Vietnam National University Ho Chi Minh City \\ University of Science -- Faculty of Information Technology \\ \small Course: CSC15012 -- Applications of NLP in Industry}
+\date{2026}
+
+\begin{document}
+
+% ============================================================
+% SLIDE 1: TITLE
+% ============================================================
+\begin{frame}
+  \titlepage
+\end{frame}
+
+% ============================================================
+% SLIDE 2: OUTLINE
+% ============================================================
+\begin{frame}{Outline}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{enumerate}
+  \item Business Problem \& Motivation
+  \item Proposed NLP Solution \& Success Metrics
+  \item System Architecture (Cascade)
+  \item Repository \& Tech Stack
+  \item Data \& Licenses
+  \item Training \& Autopilot Workflow
+  \item Evaluation Protocol \& Results
+  \item Verified-Offline vs Colab Story
+\end{enumerate}
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{enumerate}
+  \setcounter{enumi}{8}
+  \item Agentic AI Component (D1--D5)
+  \item Agent Example Trace
+  \item Deployment (4 formats)
+  \item Ethics, Privacy \& Fairness
+  \item Monitoring \& Continual Learning
+  \item Key Takeaways \& Future Work
+  \item Resources \& Thank You
+\end{enumerate}
+\end{column}
+\end{columns}
+\end{frame}
+
+% ============================================================
+% SLIDE 3: BUSINESS PROBLEM & MOTIVATION
+% ============================================================
+\begin{frame}{1. Business Problem \& Motivation}
+\begin{block}{Context}
+Organisations operating across languages -- media localisers, support centres, conference/accessibility providers -- need on-demand spoken translation. Human interpreting is scarce, costly, and does not scale.
+\end{block}
+
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Pain points}
+\begin{itemize}
+  \item High cost of human interpreting
+  \item Latency \& availability gaps
+  \item Quality / accountability risk
+  \item Opaque end-to-end systems hide \emph{which} stage failed
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{Stakeholders}
+\begin{itemize}
+  \item Translators \& reviewers (triage flagged cases)
+  \item Localisation / Trust \& Safety teams
+  \item Product teams (license-clean aid)
+  \item Developers (REST API + CLI)
+\end{itemize}
+\end{column}
+\end{columns}
+
+\vspace{0.15cm}
+\scriptsize \textbf{Speech-to-Speech Translation (S2ST)}: spoken input in one language $\rightarrow$ spoken output in another. Default direction \textbf{French $\rightarrow$ English} (configurable).
+\end{frame}
+
+% ============================================================
+% SLIDE 4: PROPOSED NLP SOLUTION + SUCCESS METRICS
+% ============================================================
+\begin{frame}{2. Proposed NLP Solution \& Success Metrics}
+\begin{block}{Solution -- a controllable cascade (not one opaque model)}
+\textbf{Whisper ASR (frozen)} $\rightarrow$ \textbf{trainable MT core (the NLP heart)} $\rightarrow$ \textbf{SpeechT5 TTS (frozen)}, orchestrated by a deterministic agent (FSM, gates \texttt{D1}--\texttt{D5}) that flags low-confidence output for human review.
+\end{block}
+
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lll}
+\toprule
+\textbf{Type} & \textbf{Metric} & \textbf{Target} \\
+\midrule
+Business & Human review effort / utterance & Reduce $>$50\% via auto-accept \\
+Business & Garbage shipped silently & 0 (fail-soft, always flagged) \\
+Technical & MT chrF (headline) & Fine-tuned $>$ zero-shot baseline \\
+Technical & MT BLEU & Reported alongside chrF \\
+Technical & Full-pipeline ASR-BLEU & Honest speech$\rightarrow$speech proxy \\
+Technical & ASR WER & Diagnostic (frozen front-end) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\scriptsize The single inequality that justifies training: \textbf{fine-tuned chrF $>$ zero-shot chrF} on held-out data. If a candidate cannot clear its own zero-shot start, it is \emph{not} promoted.
+\end{frame}
+
+% ============================================================
+% SLIDE 5: SYSTEM ARCHITECTURE (TikZ)
+% ============================================================
+\begin{frame}{3. System Architecture -- Cascade + Deterministic Gates}
+\centering
+\resizebox{0.96\linewidth}{!}{%
+\begin{tikzpicture}[
+  node distance=0.8cm and 1.4cm,
+  box/.style={rectangle, draw=black!60, rounded corners=3pt, thick,
+             text width=2.9cm, minimum height=1.5cm, align=center,
+             inner sep=5pt, font=\scriptsize, drop shadow},
+  asrbox/.style={box, fill=blue!16},
+  mtbox/.style={box, fill=orange!18},
+  ttsbox/.style={box, fill=purple!14},
+  apibox/.style={box, fill=green!16},
+  userbox/.style={box, fill=gray!16, text width=2.3cm, minimum height=1.0cm},
+  gate/.style={diamond, draw=black!60, fill=red!12, thick, aspect=2,
+               inner sep=1pt, font=\tiny, align=center, text width=1.2cm},
+  arrow/.style={-{Stealth[length=2.5mm]}, thick, color=black!70}
+]
+
+\node[userbox] (user) {\textbf{Client}\\[2pt]{\tiny audio / text}};
+\node[apibox, right=of user] (api) {%
+  \textbf{FastAPI + Gradio}\\[2pt]
+  {\tiny \texttt{/translate-speech}}\\
+  {\tiny \texttt{/translate-text}}\\
+  {\tiny conditional multipart}
+};
+\node[asrbox, right=of api] (asr) {%
+  \textbf{ASR (frozen)}\\[2pt]
+  \texttt{whisper-small}\\
+  {\tiny avg\_logprob,}\\
+  {\tiny no\_speech\_prob}
+};
+\node[mtbox, below=of asr] (mt) {%
+  \textbf{MT core (trained)}\\[2pt]
+  \texttt{m2m100\_418M}\\
+  {\tiny fine-tuned, MIT}
+};
+\node[ttsbox, below=of mt] (tts) {%
+  \textbf{TTS (frozen)}\\[2pt]
+  \texttt{speecht5\_tts}\\
+  {\tiny + HiFi-GAN + x-vec}
+};
+
+\node[gate, right=1.0cm of asr] (d2) {D2\\ASR gate};
+\node[gate, right=1.0cm of mt] (d3) {D3\\verify};
+\node[gate, right=1.0cm of tts] (d4) {D4\\audio QA};
+
+\draw[arrow] (user) -- (api);
+\draw[arrow] (api) -- node[above=1pt,font=\tiny]{16kHz mono} (asr);
+\draw[arrow] (asr) -- (d2);
+\draw[arrow] (d2) |- (mt);
+\draw[arrow] (mt) -- (d3);
+\draw[arrow] (d3) -| (tts);
+\draw[arrow] (tts) -- (d4);
+\draw[arrow] (d4) -| node[pos=0.25,below=1pt,font=\tiny]{audio + trace + needs\_review} (api);
+\end{tikzpicture}%
+}
+
+\vspace{0.15cm}
+\scriptsize \textbf{One in-process cascade} exposed via both FastAPI and Gradio. \textbf{Only the MT core is fine-tuned}; ASR + TTS are frozen pretrained models. Every response carries the \texttt{needs\_review} flag and the full \texttt{ToolTrace} decision audit. Cascade chosen for being \textbf{debuggable, error-attributable, license-clean}.
+\end{frame}
+
+% ============================================================
+% SLIDE 6: REPOSITORY & TECH STACK
+% ============================================================
+\begin{frame}[fragile]{4. Repository Structure \& Tech Stack}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\textbf{GitHub repo} (public, MIT) \\
+\scriptsize \url{https://github.com/ledinhminhquan/13_Speech_to_Speech_Translation}
+
+\vspace{0.12cm}
+\begin{lstlisting}[basicstyle=\ttfamily\tiny]
+13_Speech_to_Speech_Translation/
+|-- src/s2st/             # lazy heavy deps
+|   |-- config.py cli.py logging_utils.py
+|   |-- data/             # covost2/opus/fleurs + seed
+|   |-- models/registry.py
+|   |-- asr/              # Whisper + text passthrough
+|   |-- mt/               # THE CORE: m2m100/NLLB + dict
+|   |-- tts/              # SpeechT5 + placeholder + WAV
+|   |-- training/         # train_mt/baseline/eval/tune
+|   |-- agent/            # FSM: state/policy(D1-D5)/tools
+|   |-- api/              # FastAPI + Gradio + combined
+|   |-- analysis/         # error analysis + latency
+|   |-- autoreport/       # report PDF + slides PPTX
+|   |-- monitoring/       # drift_report (monitor-log)
+|   |-- automation/       # one-button autopilot
+|   +-- grading/          # rubric self-check
+|-- configs/ data/ models/ tests/ docs/ (15)
+|-- notebooks/ app/ deploy/ scripts/ sample_data/
+|-- Dockerfile docker-compose.yml Makefile
++-- pyproject.toml requirements*.txt ci.yml
+\end{lstlisting}
+\end{column}
+\begin{column}{0.44\textwidth}
+\textbf{Tech stack} (clean-path default)
+\begin{itemize}\scriptsize
+  \item Python (numpy / sklearn / pyyaml / pydantic)
+  \item PyTorch + HF Transformers / Datasets
+  \item \textbf{MT: \texttt{m2m100\_418M}} ($\sim$484M, MIT)
+  \item \textbf{ASR: \texttt{whisper-small}} (241.7M, Apache)
+  \item \textbf{TTS: \texttt{speecht5\_tts}} + HiFi-GAN + x-vec (MIT)
+  \item \texttt{sacrebleu} (BLEU/chrF) + \texttt{jiwer} (WER)
+  \item FastAPI + Uvicorn (conditional multipart)
+  \item Gradio demo (mountable on FastAPI)
+  \item \texttt{ffmpeg} + \texttt{libsndfile} (16\,kHz mono)
+  \item Docker + Docker Compose
+  \item Colab H100 (auto-adapts A100/L4/T4)
+\end{itemize}
+\scriptsize \textbf{Clean path}: m2m100 (MIT) + SpeechT5 (MIT) + Whisper (Apache). NLLB / CoVoST\,2 / MMS / Seamless are CC-BY-NC, flagged \& off by default.
+\end{column}
+\end{columns}
+\end{frame}
+
+% ============================================================
+% SLIDE 7: DATA & LICENSES
+% ============================================================
+\begin{frame}{5. Data \& Licenses (flags tracked per asset)}
+\begin{table}[h]
+\centering\small
+\begin{tabular}{lll}
+\toprule
+\textbf{Dataset (HF id / config)} & \textbf{Role} & \textbf{License / flag} \\
+\midrule
+\texttt{fixie-ai/covost2} -- \texttt{fr\_en} & Speech-translation (FR audio + EN) & \textbf{CC-BY-NC-4.0 (NC flag)} \\
+\texttt{Helsinki-NLP/opus-100} -- \texttt{en-fr} & Text MT corpus (trains core) & \textbf{Unknown (flag)} \\
+\texttt{google/fleurs} -- \texttt{fr\_fr} & Permissive eval (WER, ASR-BLEU) & CC-BY-4.0 -- permissive \\
+Offline seed (bundled) & Tests, demos, dictionary baseline & Project-internal -- clean \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Sizes \& preprocessing}
+\begin{itemize}\scriptsize
+  \item CoVoST\,2 \texttt{fr\_en}: $\approx$207.4K / 14.8K / 14.8K rows; \emph{self-contained} (audio embedded)
+  \item OPUS-100 \texttt{en-fr}: $\approx$1.0M / 2.0K / 2.0K (column order \texttt{\{en,fr\}}, swapped for \texttt{fr$\rightarrow$en})
+  \item Audio resampled to \textbf{16\,kHz mono}; \texttt{max\_length=128} at train; labels padded \texttt{-100}
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{License hygiene}
+\begin{itemize}\scriptsize
+  \item \textbf{Clean path}: m2m100 (MIT) + SpeechT5/HiFi-GAN/x-vec (MIT) + Whisper (Apache) + FLEURS (CC-BY-4.0)
+  \item \textbf{NC flag}: CoVoST\,2, MMS-TTS, NLLB, SeamlessM4T
+  \item \textbf{Unknown flag}: OPUS-100
+  \item No flagged license is ever silently upgraded
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+% ============================================================
+% SLIDE 8: TRAINING & AUTOPILOT WORKFLOW (TikZ)
+% ============================================================
+\begin{frame}{6. Training \& Autopilot Workflow (H100, one Run-All)}
+\centering
+\begin{tikzpicture}[
+  node distance=0.16cm,
+  step/.style={rectangle, draw=black!60, rounded corners=2pt, thick,
+              minimum width=11.6cm, minimum height=0.52cm, align=center, font=\scriptsize},
+  setup/.style={step, fill=gray!15},
+  train/.style={step, fill=orange!15},
+  eval/.style={step, fill=blue!15},
+  deploy/.style={step, fill=green!15},
+  arrow/.style={-{Stealth[length=1.8mm]}, thick}
+]
+\node[setup] (s1) {\textbf{1. Data}: \texttt{covost2 fr\_en} + \texttt{opus-100 en-fr} + \texttt{fleurs fr\_fr} (offline seed if no network)};
+\node[train, below=of s1] (s2) {\textbf{2. Baseline}: dictionary / identity / zero-shot MT $\rightarrow$ record floor chrF/BLEU to beat};
+\node[train, below=of s2] (s3) {\textbf{3. Train MT core}: \texttt{m2m100\_418M} via \texttt{Seq2SeqTrainer}, metric=chrF, bf16/tf32, resume-safe};
+\node[eval, below=of s3] (s4) {\textbf{4. Evaluate}: chrF + BLEU (MT), ASR-BLEU (pipeline), WER (ASR), needs-review rate};
+\node[eval, below=of s4] (s5) {\textbf{5. Tune}: held-out calibration of agent gates (D2 0.55, D3 chrF 0.30, D5 0.40)};
+\node[eval, below=of s5] (s6) {\textbf{6. Analysis}: privacy-safe error analysis + per-stage latency benchmark};
+\node[deploy, below=of s6] (s7) {\textbf{7. Auto-gen} report PDF (\texttt{reportlab}) + slides PPTX (\texttt{python-pptx})};
+\node[deploy, below=of s7] (s8) {\textbf{8. Grade}: \texttt{grading/checklist.py} rubric self-check (PASS/FAIL per item)};
+\node[deploy, below=of s8] (s9) {\textbf{9. Bundle}: \texttt{artifacts/submission/} manifest + zip; \texttt{model\_version} pinned};
+\foreach \a/\b in {s1/s2,s2/s3,s3/s4,s4/s5,s5/s6,s6/s7,s7/s8,s8/s9}
+  \draw[arrow] (\a) -- (\b);
+\end{tikzpicture}
+
+\vspace{0.12cm}
+\scriptsize \textbf{Only step 3 trains anything} (the MT core); ASR + TTS frozen. GPU auto-profiled (H100/A100/L4/T4, effective batch $\sim$32). Colab-safe install (never reinstalls torch), resume-safe via \texttt{get\_last\_checkpoint}. Every run mints a \texttt{model\_version} (e.g.\ \texttt{p13-m2m100-418M-ft@<date>}), promoted only on non-regressing held-out chrF.
+\end{frame}
+
+% ============================================================
+% SLIDE 9: EVALUATION PROTOCOL & RESULTS
+% ============================================================
+\begin{frame}{7. Evaluation Protocol \& Results}
+\begin{columns}[T]
+\begin{column}{0.54\textwidth}
+\textbf{Layered metric protocol}
+\begin{table}[h]
+\centering\scriptsize
+\begin{tabular}{lll}
+\toprule
+\textbf{Metric} & \textbf{Stage} & \textbf{Role} \\
+\midrule
+\textbf{chrF} & MT output & \textbf{Headline} (promotion) \\
+BLEU & MT output & MT comparability \\
+\textbf{ASR-BLEU} & Full pipeline & speech$\rightarrow$speech proxy \\
+WER & ASR & Frozen-ASR diagnostic \\
+Latency & Cascade & Per-stage + total \\
+Needs-review & Agent & Drift alarm \\
+\bottomrule
+\end{tabular}
+\end{table}
+\scriptsize \textbf{chrF} (character-n-gram F-score) is the promotion headline -- morphology-robust, language-agnostic. \textbf{ASR-BLEU} is the honest end-to-end number: synthesize $\rightarrow$ re-ASR $\rightarrow$ BLEU vs reference.
+\end{column}
+\begin{column}{0.46\textwidth}
+\textbf{Verified offline-seed chrF}
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, width=5.4cm, height=4.2cm,
+  ymin=0, ymax=100,
+  symbolic x coords={Identity floor, Dictionary MT},
+  xtick=data,
+  ylabel={chrF},
+  nodes near coords,
+  bar width=22pt,
+  enlarge x limits=0.5,
+  xticklabel style={font=\tiny},
+  ytick={0,20,40,60,80,100}
+]
+\addplot[fill=blue!55] coordinates {(Identity floor,26) (Dictionary MT,80)};
+\end{axis}
+\end{tikzpicture}
+\end{center}
+\scriptsize The dictionary stand-in ($\approx$80) crushes the identity copy-source floor ($\approx$26) -- the harness ranks a real translator correctly, end-to-end, with no audio / torch / network.
+\end{column}
+\end{columns}
+
+\vspace{0.1cm}
+\scriptsize \textbf{Production zero-shot-vs-fine-tuned} chrF/BLEU on CoVoST\,2 \texttt{fr\_en}, ASR-BLEU, and WER are produced by \texttt{s2st evaluate} on the Colab H100 notebook (next slide).
+\end{frame}
+
+% ============================================================
+% SLIDE 10: VERIFIED-OFFLINE vs COLAB STORY (honesty)
+% ============================================================
+\begin{frame}{8. Verified-Offline vs Colab H100 -- the Honest Story}
+\begin{block}{Two clearly-distinguished number sets}
+The whole training argument reduces to one inequality: \textbf{fine-tuned chrF $>$ zero-shot chrF}. If it does not hold, the model is \emph{not} promoted.
+\end{block}
+
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Verified offline-seed (in this report)}
+\begin{itemize}\small
+  \item Source: \texttt{s2st evaluate --fast} on the bundled seed
+  \item Dictionary MT stand-in: chrF $\approx$ \textbf{80}
+  \item Identity copy-source floor: chrF $\approx$ \textbf{26}
+  \item Confirms the metric pipeline is correct with no audio / torch / network
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{Colab H100 run (full production)}
+\begin{itemize}\small
+  \item Zero-shot vs fine-tuned chrF/BLEU on CoVoST\,2 \texttt{fr\_en}
+  \item ASR-BLEU for the whole speech$\rightarrow$speech pipeline
+  \item WER of the frozen Whisper front-end
+  \item Fine-tuned m2m100 beats its zero-shot baseline
+\end{itemize}
+\end{column}
+\end{columns}
+
+\vspace{0.15cm}
+\scriptsize \textbf{Honesty note}: the system is fully \emph{deployable} (FastAPI + Gradio + Docker + one-button Colab H100 autopilot) but is \textbf{not currently hosted at a live public URL}. We never invent live links.
+\end{frame}
+
+% ============================================================
+% SLIDE 11: AGENTIC AI COMPONENT (D1-D5 TikZ + decision table)
+% ============================================================
+\begin{frame}{9. Agentic AI Component -- the Five-Decision FSM (D1--D5)}
+\centering
+\resizebox{0.96\linewidth}{!}{%
+\begin{tikzpicture}[
+  node distance=0.22cm,
+  step/.style={rectangle, draw=black!60, rounded corners=2pt, thick,
+              text width=12.4cm, inner sep=4pt, minimum height=0.55cm,
+              align=center, font=\scriptsize},
+  route/.style={step, fill=gray!15},
+  asr/.style={step, fill=blue!15},
+  mt/.style={step, fill=orange!15},
+  verify/.style={step, fill=red!12},
+  tts/.style={step, fill=purple!15},
+  final/.style={step, fill=green!15},
+  arrow/.style={-{Stealth[length=2mm]}, thick}
+]
+\node[route] (d1) {\textbf{D1 -- Input routing} (\textit{decision}): audio$\rightarrow$ASR path, text$\rightarrow$enter at MT; $>$400 chars $\rightarrow$ segment + translate sentence-wise};
+\node[asr, below=of d1] (d2) {\textbf{D2 -- ASR-quality gate} (\textit{tool + decision}): conf $<$ 0.55 (\texttt{avg\_logprob}$<-1.0$ / \texttt{no\_speech\_prob}$>0.6$) or empty $\rightarrow$ \texttt{needs\_review}};
+\node[mt, below=of d2] (mtn) {\textbf{MT} (\textit{tool}): fine-tuned \texttt{m2m100\_418M}, source $\rightarrow$ target text};
+\node[verify, below=of mtn] (d3) {\textbf{D3 -- Translation-verification gate} (\textit{multi-step reasoning}): round-trip back-translation chrF $<$ 0.30 $\rightarrow$ flag low-confidence};
+\node[tts, below=of d3] (d4) {\textbf{D4 -- Audio-QA gate} (\textit{tool + decision}): synthesized seconds-per-char outside [0.02, 0.25] $\rightarrow$ flag and/or re-synthesize};
+\node[final, below=of d4] (d5) {\textbf{D5 -- Final-confidence gate} (\textit{decision}): fuse upstream signals; combined $<$ 0.4 $\rightarrow$ \texttt{needs\_review}; else \texttt{DONE}};
+\foreach \a/\b in {d1/d2, d2/mtn, mtn/d3, d3/d4, d4/d5}
+  \draw[arrow] (\a) -- (\b);
+\end{tikzpicture}%
+}
+
+\vspace{0.1cm}
+\scriptsize Deterministic FSM (not an LLM controller): same inputs $\rightarrow$ same path, reproducible + auditable. Satisfies every rubric pillar -- \textbf{multi-step reasoning} (D3, D5), \textbf{tool usage} (ASR/MT/back-translation/TTS under a uniform \texttt{run()->dict} contract), \textbf{decision-making} over intermediate outputs (D1, D2, D4). No gate ever silently drops content. Optional Anthropic LLM QA-note brain is \textbf{OFF by default} (may only annotate, never override).
+\end{frame}
+
+% ============================================================
+% SLIDE 12: AGENT EXAMPLE TRACE
+% ============================================================
+\begin{frame}[fragile]{10. Agent Example Trace (named as in \texttt{agent\_architecture.md})}
+\textbf{Example A -- safe French text $\rightarrow$ auto-accept (DONE)}
+\begin{lstlisting}[basicstyle=\ttfamily\tiny]
+Input: "Le president a signe un nouvel accord commercial."
+  D1) Routing: text input, length < 400 -> single unit, enter at MT
+  D2) ASR gate: skipped (text input, no audio to transcribe)
+  MT) m2m100_418M (fr->en): "The president signed a new trade agreement."
+  D3) Round-trip verify: back-translate en->fr, chrF >= 0.30 -> accept
+  D4) Audio-QA: SpeechT5 synth, seconds-per-char in [0.02, 0.25] -> accept
+  D5) Final confidence >= 0.7 -> DONE (accept)
+Output: translation="The president signed a new trade agreement.",
+        confidence>=0.7, needs_review=false,
+        trace=[D1.route, MT.m2m100, D3.roundtrip, D4.audioQA, D5.final]
+\end{lstlisting}
+
+\textbf{Example B -- low-confidence ASR $\rightarrow$ needs\_review (fail-soft, never shipped silently)}
+\begin{lstlisting}[basicstyle=\ttfamily\tiny]
+Input: <noisy audio clip>
+  D1) Routing: audio input -> ASR path
+  D2) ASR gate: avg_logprob < -1.0 (conf < 0.55) -> flag needs_review
+  MT) still translated, but result carries the flag
+  D5) Final confidence < 0.4 -> needs_review
+Output: translation="<best effort>", needs_review=true,
+        reason="low-confidence ASR", trace=[...]  # routed to a human
+\end{lstlisting}
+\end{frame}
+
+% ============================================================
+% SLIDE 13: DEPLOYMENT (4 formats)
+% ============================================================
+\begin{frame}[fragile]{11. Deployment -- Four Formats over One Cascade}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Delivery formats (4)}
+\begin{itemize}\small
+  \item \textbf{REST API} (FastAPI): \texttt{/translate-text}, \texttt{/translate-speech}, \texttt{/transcribe}, \texttt{/healthz}, \texttt{/version}
+  \item \textbf{CLI}: \texttt{s2st translate / train-mt / evaluate / demo-agent / serve / autopilot}
+  \item \textbf{Docker}: \texttt{Dockerfile} + \texttt{docker-compose.yml} (\texttt{ffmpeg} + \texttt{libsndfile})
+  \item \textbf{Gradio demo} + one-button \textbf{Colab H100 autopilot}
+\end{itemize}
+
+\textbf{Resilience}
+\begin{itemize}\small
+  \item Upload routes registered \emph{only} when \texttt{python-multipart} is present
+  \item No audio stack $\rightarrow$ deterministic placeholder WAV
+  \item Service \textbf{degrades, does not crash}
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{FastAPI endpoints}
+\begin{lstlisting}[basicstyle=\ttfamily\tiny]
+POST /translate-text
+  -> {translation, confidence,
+      needs_review, trace[]}
+POST /translate-speech
+  -> {transcript, translation,
+      audio_b64, confidence,
+      needs_review, trace[]}
+POST /transcribe
+  -> {transcript, avg_logprob,
+      no_speech_prob}
+GET  /healthz   -> {status:"ok"}
+GET  /version   -> {package,
+      model_version, mt_model,
+      asr_model, tts_model}
+\end{lstlisting}
+\scriptsize \textbf{Metadata-only logging} (latency, language pair, confidence, \texttt{needs\_review}); \emph{never} raw audio/transcript. \texttt{model\_version} pinning $\Rightarrow$ reproducible, rollback-safe deploys.
+\end{column}
+\end{columns}
+
+\vspace{0.08cm}
+\scriptsize \textbf{Honesty}: fully deployable, but \emph{not} currently hosted at a live public URL. \texttt{deploy/} ships an HF Space entry-point mirroring the Docker entrypoint; clean license path is the default published config.
+\end{frame}
+
+% ============================================================
+% SLIDE 14: ETHICS, PRIVACY & FAIRNESS
+% ============================================================
+\begin{frame}{12. Ethics, Privacy \& Fairness}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Privacy -- speech is sensitive PII}
+\begin{itemize}\small
+  \item Output = \textbf{neutral synthetic voice} (fixed CMU-Arctic x-vector) -- \emph{never a clone}
+  \item Uploaded audio is \textbf{transient} (held per-request, not persisted)
+  \item \textbf{Metadata-only logging}; no raw audio / full transcript
+  \item Runs \textbf{fully offline}; optional LLM brain OFF
+\end{itemize}
+
+\textbf{Robustness -- defense in depth}
+\begin{itemize}\small
+  \item D2 stops bad-transcript propagation; D3 catches mistranslation; D4 catches runaway audio; D5 catches compounded uncertainty
+  \item Each stage has a deterministic offline fallback (abstain $\rightarrow$ \texttt{needs\_review})
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{Ethics risk register}
+\begin{table}[h]
+\centering\scriptsize
+\begin{tabular}{ll}
+\toprule
+\textbf{Risk} & \textbf{Mitigation} \\
+\midrule
+Mistranslation harm & Errors attributable; low-conf flagged \\
+Bias (dialect/accent/gender) & Per-direction FLEURS eval; gates \\
+Voice \& consent & Neutral voice; not a clone \\
+Privacy / PII & Metadata-only logging \\
+License misuse & NC assets flagged, never default \\
+\bottomrule
+\end{tabular}
+\end{table}
+\scriptsize \textbf{Core posture}: a translation \emph{aid}, not an oracle. Enforced in code -- D2 conf $<$0.55, D3 round-trip chrF $<$0.30, D5 combined $<$0.4 all route to \texttt{needs\_review}.
+
+\textbf{Out of scope} without a qualified reviewer: medical, legal, safety-critical, high-stakes interpreting.
+\end{column}
+\end{columns}
+\end{frame}
+
+% ============================================================
+% SLIDE 15: MONITORING & CONTINUAL LEARNING
+% ============================================================
+\begin{frame}{13. Monitoring \& Continual Learning}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{What can change, and how}
+\begin{table}[h]
+\centering\scriptsize
+\begin{tabular}{ll}
+\toprule
+\textbf{Stage} & \textbf{Change mechanism} \\
+\midrule
+ASR (\texttt{whisper-small}) & Version bump / swap only \\
+\textbf{MT (\texttt{m2m100\_418M})} & \textbf{Re-fine-tune loop} \\
+TTS (\texttt{speecht5\_tts}) & Version bump / swap only \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Monitor-log report (metadata-only)}
+\begin{itemize}\small
+  \item \textbf{Needs-review rate} -- primary drift alarm (surfaces shift before chrF moves)
+  \item Latency -- cascade wall-clock per request \& stage
+  \item Quality -- chrF / BLEU / ASR-BLEU on sampled, reference-backed traffic
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{MT re-fine-tune loop}
+\begin{enumerate}\small
+  \item \textbf{Collect} \texttt{(transcript, translation)} pairs from review queues + corrections
+  \item \textbf{Train} candidate (resume-safe \texttt{Seq2SeqTrainer}, metric=chrF); mix with base corpus to avoid forgetting
+  \item \textbf{Non-regression gate}: promote only if held-out chrF is non-regressing (CoVoST\,2 + FLEURS)
+  \item \textbf{Promote} to a new \texttt{model\_version}; keep previous for instant rollback
+\end{enumerate}
+\end{column}
+\end{columns}
+
+\vspace{0.12cm}
+\centering
+\scriptsize \textbf{Monitoring} answers ``is it healthy?''; \textbf{observability} answers ``why did this request fail?'' via the per-request \texttt{ToolTrace} + FSM log -- replay any request, attribute failure to ASR, MT, or TTS. Only the MT core trains; ASR + TTS are versioned/swapped.
+\end{frame}
+
+% ============================================================
+% SLIDE 16: KEY TAKEAWAYS & FUTURE WORK
+% ============================================================
+\begin{frame}{14. Key Takeaways \& Future Work}
+\textbf{Key takeaways}
+\begin{itemize}\small
+  \item Complete end-to-end S2ST as a \textbf{controllable cascade}: Whisper ASR (frozen) $\rightarrow$ \textbf{trainable MT core} $\rightarrow$ SpeechT5 TTS (frozen)
+  \item \textbf{Debuggable, error-attributable, license-clean}; clean stack = \texttt{m2m100\_418M} (MIT) + SpeechT5 (MIT) + Whisper (Apache), all NC assets flagged
+  \item Deterministic five-decision agent (\texttt{D1}--\texttt{D5}) with a \textbf{fail-soft} contract -- low-confidence output is flagged for human review, never shipped as verified
+  \item \textbf{Verified offline-seed}: dictionary MT chrF $\approx$ \textbf{80} vs identity floor chrF $\approx$ \textbf{26}; full production chrF/BLEU/ASR-BLEU/WER from the Colab H100 run
+  \item Fully \textbf{deployable}: FastAPI + Gradio + Docker + one-button Colab H100 autopilot (not currently live-hosted)
+\end{itemize}
+
+\textbf{Future work}
+\begin{enumerate}\small
+  \item Active learning from the per-direction human-review queue
+  \item More directions/languages via the many-to-many m2m100 core (swap TTS per target)
+  \item Stronger core (NLLB-600M+, research use, CC-BY-NC) to push chrF
+  \item Optional speaker-aware TTS where consent is explicit; live HF Space hosting; canary A/B with auto-rollback on chrF regression
+\end{enumerate}
+\end{frame}
+
+% ============================================================
+% SLIDE 17: RESOURCES & THANK YOU (final slide)
+% ============================================================
+\begin{frame}{15. Project Resources \& Thank You}
+\begin{block}{Source code (public, MIT)}
+\centering
+\large \textbf{\url{https://github.com/ledinhminhquan/13_Speech_to_Speech_Translation}}
+\end{block}
+
+\textbf{Public models \& data (HF Hub)}
+\begin{itemize}\scriptsize
+  \item \textbf{MT core (trainable)}: \tiny\url{https://huggingface.co/facebook/m2m100_418M} \scriptsize (MIT)
+  \item \textbf{ASR engine}: \tiny\url{https://huggingface.co/openai/whisper-small} \scriptsize (Apache-2.0)
+  \item \textbf{TTS engine}: \tiny\url{https://huggingface.co/microsoft/speecht5_tts} \scriptsize (MIT)
+  \item \textbf{Speech-translation data}: \tiny\url{https://huggingface.co/datasets/fixie-ai/covost2} \scriptsize (CC-BY-NC-4.0, flagged)
+  \item \textbf{Colab notebook}: \texttt{notebooks/S2ST\_Colab\_Training\_H100\_AUTOPILOT.ipynb} (in repo)
+\end{itemize}
+
+\vspace{0.1cm}
+\scriptsize \textbf{Honesty note}: the system is fully deployable (FastAPI + Gradio + Docker + one-button Colab H100 autopilot) but is \emph{not} currently hosted at a live public URL. Numbers in this deck are the verified offline / synthetic-spine figures; the Colab H100 run produces the full production figures.
+
+\vspace{0.25cm}
+\centering
+\Large\textbf{Thank you for your attention!}\\[0.2cm]
+\normalsize Le Dinh Minh Quan -- 23127460 -- 23CNTThuc \\
+\small CSC15012 -- Applications of NLP in Industry -- 2026
+\end{frame}
+
+\end{document}

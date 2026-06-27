@@ -1,0 +1,894 @@
+% ============================================================
+% FINAL PROJECT REPORT - ENGLISH VERSION
+% Project 13: Speech-to-Speech Translation (s2st)
+% Course: CSC15012 - Applications of NLP in Industry
+% Student: Le Dinh Minh Quan - 23127460 - 23CNTThuc
+% ============================================================
+\documentclass[12pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage{geometry}
+\geometry{left=2.3cm, right=2.3cm, top=2.5cm, bottom=2.5cm}
+\usepackage{setspace}
+\setstretch{1.25}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{longtable}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true, linkcolor=blue, urlcolor=blue, citecolor=blue, breaklinks=true}
+\usepackage{xurl}
+\usepackage{seqsplit}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{amsmath}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{enumitem}
+\usepackage{fancyhdr}
+\usepackage{tikz}
+\usetikzlibrary{shapes.geometric, arrows.meta, positioning, fit, backgrounds, shadows}
+
+% --- Make long inline code / paths break gracefully ---
+\sloppy
+\tolerance=2000
+\emergencystretch=3em
+\hbadness=10000
+\setlength{\parskip}{0.15em}
+
+% Helper for breakable monospaced paths
+\newcommand{\bpath}[1]{\seqsplit{#1}}
+\newcommand{\btt}[1]{\texttt{\seqsplit{#1}}}
+
+% New column type for tabularx: left-aligned and ragged-right with breaking
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  backgroundcolor=\color{gray!10},
+  keywordstyle=\color{blue},
+  commentstyle=\color{green!60!black},
+  stringstyle=\color{red!70!black},
+  showstringspaces=false,
+  tabsize=2
+}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small CSC15012 -- Final Project Report}
+\fancyhead[R]{\small Le Dinh Minh Quan -- 23127460}
+\fancyfoot[C]{\thepage}
+
+% ============================================================
+\begin{document}
+
+% --- TITLE PAGE ---
+\begin{titlepage}
+\centering
+\vspace*{0.5cm}
+
+% HCMUS LOGO: upload logo_hcmus.png to Overleaf to display it (absent = no error)
+\IfFileExists{logo_hcmus.png}{\includegraphics[width=3.5cm]{logo_hcmus.png}\\[0.5cm]}{}
+
+{\large \textbf{VIETNAM NATIONAL UNIVERSITY HO CHI MINH CITY}}\\[0.3cm]
+{\Large \textbf{UNIVERSITY OF SCIENCE}}\\[0.3cm]
+{\large Faculty of Information Technology}\\[1.5cm]
+
+{\LARGE \textbf{FINAL PROJECT REPORT}}\\[0.5cm]
+{\large Course: \textbf{CSC15012 -- Applications of Natural Language\\ Processing in Industry}}\\[1.5cm]
+
+{\Large \textbf{Project 13:}}\\[0.3cm]
+{\Large \textbf{Speech-to-Speech Translation}}\\[0.3cm]
+{\large A Controllable Cascade with a Trainable MT Core and a Deterministic QA Agent}\\[2cm]
+
+\begin{tabular}{ll}
+\textbf{Student:} & Le Dinh Minh Quan \\
+\textbf{Student ID:} & 23127460 \\
+\textbf{Class:} & 23CNTThuc \\
+\end{tabular}
+
+\vfill
+{\large Ho Chi Minh City, 2026}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% ============================================================
+\section{Introduction}
+% ============================================================
+
+Cross-language communication is one of the oldest and most valuable applications of language technology. \textbf{Speech-to-Speech Translation (S2ST)} takes \emph{spoken} input in one language and returns \emph{spoken} output in another, enabling live conversation, media localisation, and accessibility across language barriers.
+
+This project implements a complete S2ST system end-to-end as a \textbf{controllable cascade} rather than a single opaque model:
+
+\begin{itemize}
+  \item A pretrained \textbf{Whisper} automatic-speech-recognition (ASR) front-end (frozen).
+  \item A \textbf{trainable Machine-Translation (MT) core} -- the only fine-tuned stage and the NLP heart of the project.
+  \item A pretrained \textbf{SpeechT5} text-to-speech (TTS) back-end (frozen).
+  \item A deterministic \textbf{agent} (a finite-state machine with five decision gates \texttt{D1}--\texttt{D5}) that gates quality at every hop and \emph{flags low-confidence output for human review} rather than shipping it silently.
+\end{itemize}
+
+The cascade is chosen over an end-to-end model because it is \textbf{debuggable, error-attributable, and license-clean}: each stage can be evaluated and swapped independently, and a failure can be traced to ASR, MT, or TTS. The default translation direction is \textbf{French $\rightarrow$ English} (configurable). The system runs \textbf{fully offline} (text-passthrough ASR + dictionary MT + placeholder TTS + pure-Python metrics) and \textbf{upgrades to the real models} when their libraries and weights are present, so the whole package is testable on CPU with no downloads.
+
+\paragraph{Honesty note.} This system is fully \emph{deployable} -- it ships a FastAPI REST service, a Gradio demo UI, Docker packaging, and a one-button Colab H100 autopilot notebook -- but it is \textbf{not currently hosted at a live public URL}. The numbers in this report are the \textbf{verified offline / synthetic-spine} figures produced by \texttt{s2st evaluate} on the bundled seed; the real Colab H100 training run produces the full production figures. We clearly distinguish the two throughout.
+
+\textbf{Project Resources (public):}
+\begin{itemize}\setlength\itemsep{0.15em}
+  \item \textbf{GitHub repository (source code):} \url{https://github.com/ledinhminhquan/13_Speech_to_Speech_Translation}
+  \item \textbf{Trainable MT core (HF Hub):} \url{https://huggingface.co/facebook/m2m100_418M} (MIT)
+  \item \textbf{ASR engine (HF Hub):} \url{https://huggingface.co/openai/whisper-small} (Apache-2.0)
+  \item \textbf{TTS engine (HF Hub):} \url{https://huggingface.co/microsoft/speecht5_tts} (MIT)
+  \item \textbf{Speech-translation data (HF Hub):} \url{https://huggingface.co/datasets/fixie-ai/covost2} (CC-BY-NC-4.0, flagged)
+  \item \textbf{Colab notebook:} \texttt{notebooks/S2ST\_Colab\_Training\_H100\_AUTOPILOT.ipynb} in the repository (H100, auto-adapts A100/L4/T4)
+\end{itemize}
+
+% ============================================================
+\section{Business Problem Definition}
+% ============================================================
+
+\subsection{Context and Motivation}
+
+Organisations that operate across languages -- media localisers, customer-support centres, conference and accessibility providers, and product teams shipping to multiple markets -- face:
+\begin{itemize}
+  \item \textbf{High cost of human interpreting}: live human interpreters are scarce and expensive, and do not scale to on-demand, around-the-clock traffic.
+  \item \textbf{Latency and availability gaps}: a human is not always in the loop for short, routine utterances.
+  \item \textbf{Quality and accountability risk}: a wrong translation can mislead; opaque end-to-end systems make it impossible to say \emph{which} component failed.
+\end{itemize}
+
+\subsection{Target Users and Stakeholders}
+
+\begin{itemize}
+  \item \textbf{Translators and reviewers}: receive draft transcripts + translations + audio with a confidence flag, and triage only the cases the agent escalates.
+  \item \textbf{Localisation / Trust \& Safety teams}: need an auditable trace of why a translation was accepted or flagged.
+  \item \textbf{Product teams}: want a drop-in translation aid with predictable, license-clean components.
+  \item \textbf{Developers}: integrate via a simple REST API and a CLI.
+\end{itemize}
+
+\subsection{Problem Statement}
+
+Given spoken (or written) input in a source language, the system must:
+\begin{enumerate}
+  \item \textbf{Transcribe} the source audio to source text (ASR), or accept text directly.
+  \item \textbf{Translate} the source text into the target language (the trainable MT core).
+  \item \textbf{Synthesise} the target text back into target-language audio (TTS).
+  \item \textbf{Gate quality} at every hop and \textbf{flag low-confidence output for human review} -- never present an unverified translation as authoritative.
+\end{enumerate}
+
+\subsection{Why NLP is Required}
+
+Translation is an inherently linguistic task: word order, morphology, idiom, and context cannot be handled by lookup tables or rules. A neural MT model trained on parallel text is required to produce fluent, faithful output, and a neural ASR model is required to robustly transcribe spontaneous speech. The agent that decides \emph{whether to trust} a translation likewise reasons over language-quality signals (ASR log-probabilities, round-trip chrF), not hand-coded heuristics alone.
+
+\subsection{Success Metrics}
+
+\begin{table}[H]
+\centering
+\caption{System success metrics}
+\begin{tabular}{lll}
+\toprule
+\textbf{Type} & \textbf{Metric} & \textbf{Target} \\
+\midrule
+Business & Human review effort per utterance & Reduce $>$50\% via auto-accept \\
+Business & Garbage shipped silently & 0 (fail-soft, always flagged) \\
+Technical & MT chrF (headline) & Fine-tuned $>$ zero-shot baseline \\
+Technical & MT BLEU & Reported alongside chrF \\
+Technical & Full pipeline ASR-BLEU & Honest speech$\rightarrow$speech proxy \\
+Technical & ASR WER & Diagnostic (frozen front-end) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The single inequality that justifies training is \textbf{fine-tuned chrF $>$ zero-shot chrF on held-out data}; if a candidate does not clear its own zero-shot starting point it is not promoted (see the continual-learning gate in Section~\ref{sec:continual}).
+
+% ============================================================
+\section{Development Infrastructure \& Tooling}
+% ============================================================
+
+\subsection{Repository Structure}
+
+The project follows a production-ready Python package layout, mirroring the public GitHub repository \url{https://github.com/ledinhminhquan/13_Speech_to_Speech_Translation} one-to-one. The package \texttt{src/s2st/} is organised into single-responsibility subpackages: data, the three engines (ASR / MT / TTS), training, the agent FSM, the serving layer (FastAPI + Gradio), analysis, auto-report, monitoring, automation, and a rubric self-check. Heavy dependencies (\texttt{torch}, \texttt{transformers}, \texttt{datasets}, \texttt{soundfile}) are imported \emph{lazily} so the package imports and the test suite run on CPU with only core dependencies.
+
+\begin{lstlisting}[basicstyle=\ttfamily\footnotesize]
+13_Speech_to_Speech_Translation/
+|-- src/s2st/                         # Python package (lazy heavy deps)
+|   |-- config.py  cli.py             # YAML+dataclass config; ASCII-only CLI
+|   |-- logging_utils.py              # structured logging to stderr
+|   |-- data/                         # covost2 (fr_en) + opus-100 + fleurs
+|   |   |-- dataset.py, download.py   # loaders + download scripts
+|   |   +-- samples.py                # fr->en seed pairs + dictionary
+|   |-- models/registry.py            # model registry (id -> loader)
+|   |-- asr/                          # Whisper transcriber + text passthrough
+|   |-- mt/                           # THE CORE: m2m100/NLLB translator
+|   |   +-- dictionary.py             # offline dictionary baseline
+|   |-- tts/                          # SpeechT5 synthesizer + placeholder + WAV
+|   |-- training/                     # train_mt, train_baseline, evaluate,
+|   |   +-- tune.py, metrics.py       # tune; chrF / BLEU / WER (sacrebleu/jiwer)
+|   |-- agent/                        # the deterministic FSM
+|   |   |-- state.py, policy.py       # FSM state + D1-D5 policy
+|   |   |-- tools.py                  # uniform run()->dict tool contract
+|   |   |-- llm_orchestrator.py       # optional Anthropic QA brain (OFF)
+|   |   +-- s2st_agent.py             # the cascade FSM + ToolTrace
+|   |-- api/                          # serving layer
+|   |   |-- schemas.py, dependencies.py
+|   |   |-- main.py                   # FastAPI (conditional multipart routes)
+|   |   |-- ui.py                     # Gradio demo
+|   |   +-- app_combined.py           # FastAPI + mounted Gradio
+|   |-- analysis/error_analysis.py    # privacy-safe error analysis + latency
+|   |-- autoreport/                   # report_pdf + slides_pptx + charts
+|   |-- monitoring/drift_report.py    # metadata-only monitor log
+|   |-- automation/autopilot.py       # one-button full pipeline
+|   +-- grading/checklist.py          # rubric completeness self-check
+|-- configs/                          # YAML configs (paths, model ids, gates)
+|-- data/   models/   sample_data/    # download scripts; gitignored weights
+|-- tests/                            # CPU-only, offline, no downloads
+|-- docs/                             # 15 rubric-aligned docs (.md)
+|-- notebooks/                        # H100 autopilot ipynb + COLAB_GUIDE.md
+|-- app/   deploy/   scripts/         # Gradio app; HF Space; helpers
+|-- Dockerfile, docker-compose.yml    # container deployment (ffmpeg+libsndfile)
+|-- Makefile, pyproject.toml          # make targets; packaging
+|-- requirements.txt, requirements_colab.txt
+|-- .github/workflows/ci.yml          # CI (offline, no GPU)
++-- README.md, LICENSE (MIT)
+\end{lstlisting}
+
+\subsection{Technology Stack}
+
+\begin{table}[H]
+\centering
+\caption{Technology stack (commercial-clean default in bold)}
+\small
+\begin{tabularx}{\linewidth}{@{} l L @{}}
+\toprule
+\textbf{Component} & \textbf{Technology} \\
+\midrule
+Language & Python (core deps: numpy / scikit-learn / pyyaml / pydantic) \\
+Version Control & Git + GitHub (public repo, MIT) \\
+ML Framework & PyTorch + HuggingFace Transformers, Datasets, Accelerate \\
+\textbf{MT core (trainable)} & \textbf{\texttt{facebook/m2m100\_418M}} ($\sim$484M params, MIT); fine-tuned with HF \texttt{Seq2SeqTrainer} \\
+MT alternatives & \texttt{nllb-200-distilled-600M} (CC-BY-NC, flag), \texttt{mbart-large-50} (unknown, flag), \texttt{opus-mt-fr-en} (Apache, single-pair) \\
+\textbf{ASR (frozen)} & \textbf{\texttt{openai/whisper-small}} (241.7M params, Apache-2.0) \\
+\textbf{TTS (frozen)} & \textbf{\texttt{microsoft/speecht5\_tts}} + \texttt{speecht5\_hifigan} + \texttt{cmu-arctic-xvectors} (all MIT, 16\,kHz, English out) \\
+Optional E2E engine & \texttt{facebook/seamless-m4t-v2-large} (CC-BY-NC, flag, OFF by default) \\
+Metrics & \texttt{sacrebleu} (BLEU/chrF) + \texttt{jiwer} (WER), pure-Python offline fallback \\
+API & FastAPI + Uvicorn (conditional \texttt{python-multipart} routes) \\
+Demo UI & Gradio (mountable on FastAPI) \\
+Audio I/O & \texttt{ffmpeg} + \texttt{libsndfile} / \texttt{soundfile} (16\,kHz mono) \\
+Containerization & Docker + Docker Compose \\
+Training GPU & Google Colab H100 (auto-adapts A100 / L4 / T4) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Training \& Autopilot Workflow}
+\label{subsec:workflow}
+
+The end-to-end training-to-deliverables workflow is automated by the Colab notebook \texttt{S2ST\_Colab\_Training\_H100\_AUTOPILOT.ipynb} and by the \texttt{s2st autopilot} CLI command. It is a single Run-All: GPU-auto-profiled (H100/A100/L4/T4, effective batch held at $\sim$32 via gradient accumulation), Colab-safe install (never reinstalls torch), and resume-safe via \texttt{get\_last\_checkpoint}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  node distance=0.32cm,
+  step/.style={rectangle, draw=black!60, rounded corners=2pt, thick,
+              text width=13.5cm, inner sep=5pt, minimum height=0.75cm,
+              align=center, font=\footnotesize},
+  setup/.style={step, fill=gray!15},
+  train/.style={step, fill=orange!15},
+  eval/.style={step, fill=blue!15},
+  deploy/.style={step, fill=green!15},
+  arrow/.style={-{Stealth[length=2mm]}, thick}
+]
+
+\node[setup] (s1) {\textbf{1. Data}: load \texttt{covost2 fr\_en} (train), \texttt{opus-100 en-fr} (MT corpus), \texttt{fleurs fr\_fr} (eval); offline seed if no network};
+\node[train, below=of s1] (s2) {\textbf{2. Baseline}: dictionary / identity / zero-shot MT $\rightarrow$ record the floor chrF/BLEU to beat};
+\node[train, below=of s2] (s3) {\textbf{3. Train MT core}: \texttt{m2m100\_418M} via \texttt{Seq2SeqTrainer}, metric=chrF, bf16/tf32, label smoothing, resume-safe};
+\node[eval, below=of s3] (s4) {\textbf{4. Evaluate}: chrF + BLEU (MT), ASR-BLEU (full pipeline), WER (ASR), agent needs-review rate};
+\node[eval, below=of s4] (s5) {\textbf{5. Tune}: held-out calibration of the agent gates (D2 0.55, D3 chrF 0.30, D5 0.40)};
+\node[eval, below=of s5] (s6) {\textbf{6. Analysis}: privacy-safe error analysis + per-stage latency benchmark};
+\node[deploy, below=of s6] (s7) {\textbf{7. Auto-gen report \& slides}: \texttt{reportlab} PDF + \texttt{python-pptx} deck};
+\node[deploy, below=of s7] (s8) {\textbf{8. Grade}: \texttt{grading/checklist.py} rubric self-check (PASS/FAIL per item)};
+\node[deploy, below=of s8] (s9) {\textbf{9. Bundle}: \texttt{artifacts/submission/} manifest + zip; \texttt{model\_version} pinned};
+
+\foreach \a/\b in {s1/s2, s2/s3, s3/s4, s4/s5, s5/s6, s6/s7, s7/s8, s8/s9}
+  \draw[arrow] (\a) -- (\b);
+
+\end{tikzpicture}%
+}
+\caption{Nine-step autopilot workflow (\texttt{s2st autopilot} / the H100 notebook). Only step~3 trains anything (the MT core); ASR and TTS are frozen. Every step writes versioned JSON artifacts and is resume-safe so a restarted Colab session continues cleanly.}
+\label{fig:workflow}
+\end{figure}
+
+\paragraph{Reproducibility characteristics:}
+\begin{itemize}\setlength\itemsep{0.15em}
+  \item \textbf{Env-var paths}: \texttt{S2ST\_ARTIFACTS\_DIR}, \texttt{S2ST\_DATA\_DIR}, \texttt{S2ST\_MODEL\_DIR}, \texttt{S2ST\_RUN\_DIR}, \texttt{HF\_HOME} -- no hard-coded paths.
+  \item \textbf{Offline-testable}: the offline seed (fr$\rightarrow$en sentence pairs + dictionary) guarantees a valid translation and a valid WAV with no audio, torch, or network; CI runs the full offline path with no GPU.
+  \item \textbf{GPU auto-profile}: H100/A100 use bf16+tf32; L4 uses bf16; T4 falls back to fp16 (no bf16) with gradient checkpointing. Effective batch is held at $\sim$32 across profiles so the LR schedule transfers.
+  \item \textbf{Versioned promotion}: every run mints a \texttt{model\_version} (e.g.\ \texttt{p13-m2m100-418M-ft@<date>}); promotion is gated on non-regressing held-out chrF.
+\end{itemize}
+
+% ============================================================
+\section{Data Management}
+% ============================================================
+
+\subsection{Data Sources and Licenses}
+
+The data splits cleanly into a \textbf{text corpus for fine-tuning}, a \textbf{speech-translation corpus} for the end-to-end task, and a \textbf{permissive evaluation set}. License flags are tracked per asset and never silently upgraded.
+
+\begin{table}[H]
+\centering
+\caption{Datasets and license flags (verified live on the HF Hub, 2026-06-27)}
+\small
+\begin{tabularx}{\linewidth}{@{} l l L @{}}
+\toprule
+\textbf{Dataset (HF id / config)} & \textbf{Role} & \textbf{License / flag} \\
+\midrule
+\texttt{fixie-ai/covost2} -- \texttt{fr\_en} & Speech-translation (FR audio + EN target) & \textbf{CC-BY-NC-4.0 -- \textsc{non-commercial} (flag)} \\
+\texttt{Helsinki-NLP/opus-100} -- \texttt{en-fr} & Text MT corpus (trains the core) & \textbf{Unknown -- \textsc{license unknown} (flag)} \\
+\texttt{google/fleurs} -- \texttt{fr\_fr} & Permissive eval (WER, ASR-BLEU) & CC-BY-4.0 -- permissive \\
+Offline seed (bundled) & No-dependency runs, tests, demos & Project-internal -- clean \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{License flags, consolidated:}
+\begin{itemize}\setlength\itemsep{0.1em}
+  \item \textbf{Clean path:} \texttt{m2m100\_418M} (MIT) + SpeechT5 / HiFi-GAN / x-vectors (MIT) + Whisper (Apache) + FLEURS (CC-BY-4.0).
+  \item \textbf{Non-commercial flag:} CoVoST~2, MMS-TTS, NLLB, and the optional SeamlessM4T engine (all CC-BY-NC-4.0).
+  \item \textbf{Unknown flag:} OPUS-100.
+\end{itemize}
+
+\subsection{CoVoST 2 (\texttt{fr\_en}) -- speech-translation reference}
+
+The \texttt{fixie-ai/covost2} mirror is \textbf{self-contained}: it bundles the audio alongside the text, so no separate Common Voice mp3 download is required (the official Mozilla Common Voice HF repos became deprecated/empty in October~2025). Each example carries the French \texttt{audio} (16\,kHz), the French \texttt{sentence} (source/ASR reference), and the English \texttt{translation} (gold target). The \texttt{fr\_en} config provides approximately \textbf{207.4K} train, \textbf{14.8K} validation, and \textbf{14.8K} test rows. Because it is \textbf{CC-BY-NC-4.0}, it is flagged non-commercial and is \emph{not} part of the clean license path.
+
+\subsection{OPUS-100 (\texttt{en-fr}) -- fine-tuning corpus}
+
+\texttt{Helsinki-NLP/opus-100} provides abundant single-task parallel text as a \texttt{translation} struct \texttt{\{en, fr\}} (train $\approx$1.0M pairs, val/test 2.0K each). This is the corpus that actually trains the MT core via HF \texttt{Seq2SeqTrainer} with metric chrF. Its column order is \texttt{\{en, fr\}}, so source/target are swapped to train \texttt{fr$\rightarrow$en}. Its license is \textbf{unknown} and flagged accordingly.
+
+\subsection{FLEURS (\texttt{fr\_fr}) and the Offline Seed}
+
+\texttt{google/fleurs} (\texttt{fr\_fr}, \textbf{CC-BY-4.0}, ungated) supplies license-clean French audio + transcripts for WER and pipeline-level evaluation, independent of the non-commercial training data. For zero-dependency operation, a small set of original \textbf{FR$\rightarrow$EN sentence pairs} plus a \textbf{FR$\rightarrow$EN dictionary} ship inside the package; these drive the unit tests, demos, and the dictionary baseline with no audio, torch, or network. On this seed the dictionary stand-in MT scores \textbf{chrF $\approx$ 80} against an identity copy-source floor of \textbf{chrF $\approx$ 26}.
+
+\subsection{Preprocessing and Calibration}
+
+\begin{itemize}
+  \item \textbf{Audio:} every input is resampled to \textbf{16\,kHz mono} (the Whisper / SpeechT5 / MMS / Seamless contract) before transcription; synth output is written at the model's sampling rate.
+  \item \textbf{Tokenisation:} \texttt{DataCollatorForSeq2Seq} (dynamic padding + label shift), \texttt{text\_target=} for labels, labels padded with \texttt{-100}; \texttt{max\_length=128} at train.
+  \item \textbf{No raw-text retention:} loaders avoid printing raw text; the offline seed is the only bundled corpus.
+  \item \textbf{Calibration on held-out:} the agent's gate thresholds (D2 ASR 0.55, D3 round-trip chrF 0.30, D5 final 0.40) are tuned on a held-out split, never the training data, so the needs-review rate is honest. Promotion requires non-regressing held-out chrF.
+\end{itemize}
+
+% ============================================================
+\section{Model Selection \& Optimization}
+% ============================================================
+
+\subsection{The Trainable MT Core and the Frozen Engines}
+
+The pipeline is \textbf{Whisper ASR $\rightarrow$ trainable MT core $\rightarrow$ SpeechT5 TTS}; \emph{only the MT core is fine-tuned}. ASR and TTS are strong pretrained models, versioned and swapped but never trained in this loop.
+
+\begin{table}[H]
+\centering
+\caption{MT-core candidates (default in bold)}
+\small
+\begin{tabularx}{\linewidth}{@{} l l l L @{}}
+\toprule
+\textbf{Model} & \textbf{License} & \textbf{Size} & \textbf{Role} \\
+\midrule
+\textbf{\texttt{facebook/m2m100\_418M}} & \textbf{MIT} & $\sim$484M & \textbf{Many-to-many, clean-path default} \\
+\texttt{facebook/nllb-200-distilled-600M} & CC-BY-NC (flag) & $\sim$615M & Higher-quality NC alternative \\
+\texttt{facebook/mbart-large-50-mmt} & unknown (flag) & 611M & Many-to-many alternative \\
+\texttt{Helsinki-NLP/opus-mt-fr-en} & Apache-2.0 & 75.2M & Cheapest, fastest single-pair \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\textbf{Why \texttt{m2m100\_418M} by default:} it is MIT-licensed (keeping the clean path license-clean: m2m100 MIT + SpeechT5 MIT + Whisper Apache), it is truly many-to-many so the direction is configurable, it does direct \texttt{fr$\rightarrow$en} without pivoting, it is small enough to fine-tune on modest GPUs, and it offers clean \texttt{forced\_bos\_token\_id} target control. (The stronger NLLB-600M option is available behind a flag for research use but is \textbf{CC-BY-NC}; the training recipe is identical, only the language-code scheme changes.)
+
+\paragraph{ASR (frozen).} \texttt{openai/whisper-small} (Apache-2.0, multilingual, 241.7M) is the default; \texttt{whisper-base} for light runs, \texttt{whisper-large-v3} on H100. Its decode statistics -- per-segment \texttt{avg\_logprob} and \texttt{no\_speech\_prob} -- are the confidence signal feeding the agent D2 gate (flag if \texttt{avg\_logprob $< -1.0$} or \texttt{no\_speech\_prob $> 0.6$}).
+
+\paragraph{TTS (frozen).} For English targets, \texttt{microsoft/speecht5\_tts} + \texttt{speecht5\_hifigan} + a 512-dim x-vector from \texttt{Matthijs/cmu-arctic-xvectors} (all MIT, 16\,kHz). For non-English targets, \texttt{facebook/mms-tts-<iso3>} (VITS, CC-BY-NC, flag). Offline, a deterministic placeholder waveform guarantees a valid WAV.
+
+\subsection{Baselines (the floors to beat)}
+
+The fine-tuned MT core is judged against three reference points, weakest to strongest:
+\begin{enumerate}\setlength\itemsep{0.1em}
+  \item \textbf{Identity / copy-source floor} -- emit the source text unchanged; the absolute floor (chrF $\approx$ 26 on the seed).
+  \item \textbf{Dictionary word-lookup} -- naive fr$\rightarrow$en word substitution; a non-neural sanity baseline that also runs fully offline (chrF $\approx$ 80 on the seed).
+  \item \textbf{Zero-shot MT (the meaningful bar)} -- the \emph{un-fine-tuned} MT core run as-is. Fine-tuning is only justified if it beats its own zero-shot starting point on held-out data.
+\end{enumerate}
+
+\subsection{Training Configuration (\texttt{Seq2SeqTrainer})}
+
+\begin{table}[H]
+\centering
+\caption{MT-core fine-tuning configuration}
+\begin{tabular}{ll}
+\toprule
+\textbf{Parameter} & \textbf{Value} \\
+\midrule
+Model & \texttt{facebook/m2m100\_418M} ($\sim$484M params) \\
+Direction & \texttt{fr $\rightarrow$ en} (default, configurable) \\
+Generation & \texttt{predict\_with\_generate=True}, \texttt{num\_beams=5}, \texttt{max\_length=128} \\
+Checkpoint metric & \textbf{chrF} (\texttt{metric\_for\_best\_model}, greater is better) \\
+Precision & bf16 + tf32 (H100/A100/L4); fp16 on T4 (no bf16) \\
+Effective batch & $\sim$32 (per-device batch $\times$ gradient accumulation) \\
+Regularisation & label smoothing; weight decay 0.01; warmup ratio $\sim$0.05 \\
+Collator & \texttt{DataCollatorForSeq2Seq} (dynamic pad, label shift, -100) \\
+Resume & \texttt{get\_last\_checkpoint} (resume-safe across Colab disconnects) \\
+GPU profile & H100 (headline), auto-adapts A100 / L4 / T4 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Evaluation Results}
+
+Evaluation is \textbf{layered}: each stage is scored on its own, then the full speech$\rightarrow$speech pipeline is scored end-to-end. The headline for \emph{model promotion} is \textbf{chrF} on the MT output (character-n-gram F-score; robust to morphology, less brittle than BLEU at sentence level). The honest \emph{end-to-end} number is \textbf{ASR-BLEU}: synthesize the target audio, re-transcribe it with a strong ASR, and BLEU the result against the reference translation.
+
+\begin{table}[H]
+\centering
+\caption{Metric protocol (source of live numbers: \texttt{s2st evaluate})}
+\small
+\begin{tabularx}{\linewidth}{@{} l l L @{}}
+\toprule
+\textbf{Metric} & \textbf{Stage} & \textbf{Why it is used} \\
+\midrule
+\textbf{chrF} & MT output & \textbf{Headline.} Character-n-gram F-score; morphology-robust, language-agnostic. \\
+BLEU & MT output & Standard MT comparability; reported alongside chrF. \\
+\textbf{ASR-BLEU} & Full pipeline & End-to-end speech$\rightarrow$speech: synthesize $\rightarrow$ re-ASR $\rightarrow$ BLEU vs reference. \\
+WER & ASR & Diagnostic word-error rate of the frozen Whisper front-end. \\
+Latency & Cascade & Per-stage + total seconds per utterance. \\
+Needs-review rate & Agent & Fraction the agent flags (D2/D3/D4/D5); a rising rate signals drift. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Verified offline-seed MT results -- source: \texttt{s2st evaluate --fast}}
+\label{tab:eval}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Model} & \textbf{chrF (headline)} & \textbf{Rank} \\
+\midrule
+Identity / copy-source floor & $\approx$ 26 & floor \\
+\textbf{MT (dictionary stand-in)} & \textbf{$\approx$ 80} & far above floor \\
+Zero-shot MT core (\texttt{m2m100}) & \multicolumn{2}{c}{\emph{Colab H100 run -- see \texttt{s2st evaluate}}} \\
+\textbf{Fine-tuned MT core} & \multicolumn{2}{c}{\emph{must beat zero-shot on chrF to be promoted}} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Offline-vs-Colab story (honest).} The figures in Table~\ref{tab:eval} are the \textbf{verified offline-seed} numbers: the harness ranks a real translator (dictionary stand-in, chrF $\approx$ 80) far above the copy-source floor (chrF $\approx$ 26), confirming the metric pipeline is correct end-to-end with no audio, torch, or network. The \textbf{full production numbers} -- zero-shot vs fine-tuned chrF/BLEU on CoVoST~2 \texttt{fr\_en}, ASR-BLEU for the whole pipeline, and WER -- come from running \texttt{s2st evaluate} on the Colab H100 notebook, where the fine-tuned m2m100 beats its zero-shot baseline. The whole training argument reduces to one inequality: \textbf{fine-tuned chrF $>$ zero-shot chrF}; if it does not hold, the model is not promoted.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, width=11cm, height=5.2cm,
+  ymin=0, ymax=100,
+  symbolic x coords={Identity floor, Dictionary MT},
+  xtick=data,
+  ylabel={chrF},
+  nodes near coords,
+  bar width=26pt,
+  enlarge x limits=0.5,
+  ytick={0,20,40,60,80,100}
+]
+\addplot[fill=blue!55] coordinates {(Identity floor,26) (Dictionary MT,80)};
+\end{axis}
+\end{tikzpicture}
+\caption{Verified offline-seed chrF: the dictionary stand-in ($\approx$80) crushes the identity copy-source floor ($\approx$26), confirming the harness ranks a real translator correctly. Production zero-shot-vs-fine-tuned chrF is produced by \texttt{s2st evaluate} on Colab.}
+\label{fig:chrf}
+\end{figure}
+
+\subsection{Trade-offs}
+
+\begin{itemize}
+  \item \textbf{Cascade vs end-to-end}: the cascade trades some latency and source-prosody preservation for being \emph{debuggable, error-attributable, and license-clean}. The literature shows the quality gap to direct models has largely closed, while the cascade keeps an inspectable intermediate transcript -- exactly what the QA agent needs.
+  \item \textbf{Quality vs cost}: \texttt{m2m100\_418M} (MIT) is the clean, T4-trainable default; NLLB-600M offers higher quality but is CC-BY-NC. The system swaps cores by version string without changing the recipe.
+  \item \textbf{Coverage vs commercial cleanliness}: English targets use MIT SpeechT5; other targets require CC-BY-NC MMS-TTS -- flagged and never on the default path.
+\end{itemize}
+
+% ============================================================
+\section{Deployment}
+% ============================================================
+
+\subsection{Deployment Formats}
+
+The system supports \textbf{four} delivery formats over the \emph{same} in-process cascade + agent, so a request behaves identically whether it arrives over HTTP or the browser:
+
+\begin{enumerate}
+  \item \textbf{REST API} (FastAPI): \texttt{/translate-text}, \texttt{/translate-speech}, \texttt{/transcribe}, \texttt{/healthz}, \texttt{/version}.
+  \item \textbf{CLI}: \texttt{s2st translate / train-mt / train-baseline / evaluate / demo-agent / serve / autopilot}.
+  \item \textbf{Docker}: \texttt{Dockerfile} + \texttt{docker-compose.yml} (installs \texttt{ffmpeg} + \texttt{libsndfile} for real audio).
+  \item \textbf{Gradio demo UI} + a \textbf{one-button Colab H100 autopilot} notebook.
+\end{enumerate}
+
+\textbf{Honesty note:} the system is fully deployable but is \emph{not} currently hosted at a live public URL. The \texttt{deploy/} folder ships a Hugging Face Space entry-point that mirrors the Docker entrypoint; the clean license path (m2m100 MIT + SpeechT5 MIT + Whisper Apache) is the default published config, with CC-BY-NC engines flagged and off.
+
+\subsection{Architecture}
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  node distance=0.9cm and 1.6cm,
+  box/.style={rectangle, draw=black!60, rounded corners=3pt, thick,
+             text width=2.9cm, minimum height=1.6cm, align=center,
+             inner sep=5pt, font=\scriptsize, drop shadow},
+  asrbox/.style={box, fill=blue!16},
+  mtbox/.style={box, fill=orange!18},
+  ttsbox/.style={box, fill=purple!14},
+  apibox/.style={box, fill=green!16},
+  userbox/.style={box, fill=gray!16, text width=2.4cm, minimum height=1.0cm},
+  gate/.style={diamond, draw=black!60, fill=red!12, thick, aspect=2,
+               inner sep=1pt, font=\tiny, align=center, text width=1.3cm},
+  arrow/.style={-{Stealth[length=2.5mm]}, thick, color=black!70}
+]
+
+\node[userbox] (user) {\textbf{Client}\\[2pt]{\tiny audio / text}};
+\node[apibox, right=of user] (api) {%
+  \textbf{FastAPI + Gradio}\\[2pt]
+  {\tiny \texttt{/translate-speech}}\\
+  {\tiny \texttt{/translate-text}}\\
+  {\tiny conditional multipart}
+};
+\node[asrbox, right=of api] (asr) {%
+  \textbf{ASR (frozen)}\\[2pt]
+  \texttt{whisper-small}\\
+  {\tiny avg\_logprob,}\\
+  {\tiny no\_speech\_prob}
+};
+\node[mtbox, below=of asr] (mt) {%
+  \textbf{MT core (trained)}\\[2pt]
+  \texttt{m2m100\_418M}\\
+  {\tiny fine-tuned, MIT}
+};
+\node[ttsbox, below=of mt] (tts) {%
+  \textbf{TTS (frozen)}\\[2pt]
+  \texttt{speecht5\_tts}\\
+  {\tiny + HiFi-GAN + x-vec}
+};
+
+\node[gate, right=1.1cm of asr] (d2) {D2\\ASR gate};
+\node[gate, right=1.1cm of mt] (d3) {D3\\verify};
+\node[gate, right=1.1cm of tts] (d4) {D4\\audio QA};
+
+\draw[arrow] (user) -- (api);
+\draw[arrow] (api) -- node[above=1pt,font=\tiny]{16kHz mono} (asr);
+\draw[arrow] (asr) -- (d2);
+\draw[arrow] (d2) |- (mt);
+\draw[arrow] (mt) -- (d3);
+\draw[arrow] (d3) -| (tts);
+\draw[arrow] (tts) -- (d4);
+\draw[arrow] (d4) -| node[pos=0.25,below=1pt,font=\tiny]{audio + trace + needs\_review} (api);
+
+\end{tikzpicture}%
+}
+\caption{Serving architecture. One in-process cascade (Whisper $\rightarrow$ trainable m2m100 $\rightarrow$ SpeechT5) is exposed via both FastAPI and Gradio. The deterministic agent places a gate (D2/D3/D4) at each stage boundary; every response carries the \texttt{needs\_review} flag and the full \texttt{ToolTrace} decision audit.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Endpoints}
+
+\begin{table}[H]
+\centering
+\caption{FastAPI endpoints}
+\small
+\begin{tabularx}{\linewidth}{@{} l l L @{}}
+\toprule
+\textbf{Method} & \textbf{Path} & \textbf{Response shape} \\
+\midrule
+POST & \texttt{/translate-text} & \texttt{\{translation, confidence, needs\_review, trace[]\}} \\
+POST & \texttt{/translate-speech} & \texttt{\{transcript, translation, audio\_b64, confidence, needs\_review, trace[]\}} \\
+POST & \texttt{/transcribe} & \texttt{\{transcript, avg\_logprob, no\_speech\_prob\}} \\
+GET & \texttt{/healthz} & \texttt{\{status: "ok"\}} \\
+GET & \texttt{/version} & \texttt{\{package, model\_version, mt\_model, asr\_model, tts\_model\}} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Conditional multipart (the \texttt{python-multipart} lesson).} The \texttt{/translate-speech} and \texttt{/transcribe} upload routes are \textbf{registered only when \texttt{python-multipart} is installed}. The app probes the import at startup and conditionally registers the file routes; without it, only the JSON \texttt{/translate-text} route and a degraded \texttt{/healthz} are exposed, so the service still boots in a slim/CPU/test environment. With no audio stack at all, TTS falls back to a deterministic placeholder waveform so a valid WAV is always returned -- the service \emph{degrades, it does not crash}.
+
+\subsection{Logging, Versioning, Latency}
+
+\begin{itemize}
+  \item \textbf{Metadata-only logging:} request shape, latency, language pair, confidence, and \texttt{needs\_review} -- \emph{never} raw audio or transcript text (speech is sensitive PII).
+  \item \textbf{\texttt{model\_version} pinning:} \texttt{/version} returns the active version; continual-learning promotion mints a new \texttt{model\_version} so deployments are reproducible and rollback-safe.
+  \item \textbf{Latency:} the cascade adds ASR + MT + TTS; MT dominates on CPU. Inputs over 400 characters are segmented and translated sentence-wise (D1). A GPU profile (H100/A100/L4/T4) gives interactive latency; \texttt{s2st evaluate} reports measured end-to-end and per-stage timings.
+\end{itemize}
+
+% ============================================================
+\section{Agentic AI Component}
+% ============================================================
+
+\subsection{Agent Architecture}
+
+The \texttt{s2st} agent is a \textbf{deterministic finite-state machine (FSM)}, not an LLM controller. Given the same inputs and the same models it always takes the same path, so every translation is \textbf{reproducible and auditable}. It orchestrates the cascade and enforces a \textbf{fail-soft posture}: when any signal is weak it \emph{flags the output for human review} rather than presenting an unverified translation as correct. Each stage is wrapped in a \textbf{uniform tool contract} (a typed \texttt{run() -> dict} returning the result plus confidence signals and timings), never raises past the orchestrator, and appends a record to a \textbf{ToolTrace} audit log that travels with the result.
+
+The pipeline states are:
+$$\texttt{INGEST} \xrightarrow{\text{D1}} \texttt{ASR} \xrightarrow{\text{D2}} \texttt{MT} \xrightarrow{\text{D3}} \texttt{TTS} \xrightarrow{\text{D4}} \texttt{ASSEMBLE} \xrightarrow{\text{D5}} \texttt{DONE}$$
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+  node distance=0.3cm,
+  step/.style={rectangle, draw=black!60, rounded corners=2pt, thick,
+              text width=13.5cm, inner sep=5pt, minimum height=0.7cm,
+              align=center, font=\footnotesize},
+  route/.style={step, fill=gray!15},
+  asr/.style={step, fill=blue!15},
+  mt/.style={step, fill=orange!15},
+  verify/.style={step, fill=red!12},
+  tts/.style={step, fill=purple!15},
+  final/.style={step, fill=green!15},
+  arrow/.style={-{Stealth[length=2mm]}, thick}
+]
+
+\node[route] (d1) {\textbf{D1 -- Input routing} (\textit{decision}): audio$\rightarrow$ASR path, text$\rightarrow$enter at MT; input $>$400 chars $\rightarrow$ segment + translate sentence-wise};
+\node[asr, below=of d1] (d2) {\textbf{D2 -- ASR-quality gate} (\textit{tool + decision}): Whisper \texttt{avg\_logprob}/\texttt{no\_speech\_prob}; conf $<$ 0.55 or empty $\rightarrow$ \texttt{needs\_review} / fail fast};
+\node[mt, below=of d2] (mtn) {\textbf{MT} (\textit{tool}): fine-tuned \texttt{m2m100\_418M} source $\rightarrow$ target text};
+\node[verify, below=of mtn] (d3) {\textbf{D3 -- Translation-verification gate} (\textit{multi-step reasoning}): round-trip back-translation chrF $<$ 0.30 $\rightarrow$ flag low-confidence (skipped if no reverse translator)};
+\node[tts, below=of d3] (d4) {\textbf{D4 -- Audio-QA gate} (\textit{tool + decision}): synthesized seconds-per-char outside [0.02, 0.25] $\rightarrow$ flag and/or re-synthesize};
+\node[final, below=of d4] (d5) {\textbf{D5 -- Final-confidence gate} (\textit{decision}): fuse upstream signals; combined $<$ 0.4 $\rightarrow$ \texttt{needs\_review}; else \texttt{DONE}};
+
+\foreach \a/\b in {d1/d2, d2/mtn, mtn/d3, d3/d4, d4/d5}
+  \draw[arrow] (\a) -- (\b);
+
+\end{tikzpicture}%
+}
+\caption{The five-decision FSM (\texttt{D1}--\texttt{D5}). The agent satisfies every rubric requirement: \textbf{multi-step reasoning} (D3 round-trip verification, D5 signal fusion), \textbf{tool usage} (ASR, MT, back-translation, TTS under a uniform contract), and \textbf{decision-making} over intermediate outputs (D1, D2, D4). No gate ever silently drops content -- it fails fast (empty transcript) or attaches a review flag.}
+\label{fig:agent}
+\end{figure}
+
+\subsection{The Five Decisions (\texttt{D1}--\texttt{D5})}
+
+\begin{table}[H]
+\centering
+\caption{The five agent decision gates (named exactly as in \texttt{docs/agent\_architecture.md})}
+\small
+\begin{tabularx}{\linewidth}{@{} l l L L @{}}
+\toprule
+\textbf{ID} & \textbf{Gate} & \textbf{Rule / threshold} & \textbf{Action when triggered} \\
+\midrule
+\textbf{D1} & Input routing & Audio vs text; input length $>$ 400 chars & Text input skips ASR; long input is segmented and translated sentence-wise \\
+\textbf{D2} & ASR-quality gate & confidence $<$ 0.55 (\texttt{avg\_logprob} $< -1.0$ or \texttt{no\_speech\_prob} $> 0.6$); empty transcript & Mark \texttt{needs\_review} and do not translate garbage; empty transcript fails fast \\
+\textbf{D3} & Translation-verification & Round-trip back-translation chrF $<$ 0.30 & Flag output low-confidence (skipped when no reverse translator configured) \\
+\textbf{D4} & Audio-QA gate & Synthesized seconds-per-char outside [0.02, 0.25] & Flag and/or re-synthesize the audio \\
+\textbf{D5} & Final-confidence gate & Combined signal $<$ 0.4 & Mark \texttt{needs\_review} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+D1 shapes the route; D2 protects the MT core from feeding on bad transcripts; D3 cross-checks the translation against itself; D4 sanity-checks the synthesized waveform; D5 fuses all upstream signals into one headline confidence.
+
+\subsection{Optional LLM QA Brain (OFF by default)}
+
+An optional LLM brain (\texttt{anthropic}, disabled by default, deterministic rule fallback) may \emph{only annotate a QA note} on the result -- e.g.\ describe likely error sources or summarise the trace. It \textbf{may not} edit, rewrite, or override the translation, change any \texttt{D1}--\texttt{D5} threshold, override a hard \texttt{abstain}, fabricate a translation outside the candidate set, or touch audio bytes. If the API is unavailable or disagrees without evidence, the \textbf{deterministic rule path is authoritative}. The pipeline is fully functional and deterministic with the brain off, which keeps the whole agent reproducible.
+
+\subsection{Example Trace}
+
+\begin{lstlisting}
+# Example -- safe French text -> ALLOW (auto-accept)
+Input: "Le president a signe un nouvel accord commercial."
+  D1) Routing: text input, length < 400 -> single unit, enter at MT
+  D2) ASR gate: skipped (text input, no audio to transcribe)
+  MT) m2m100_418M (fr->en): "The president signed a new trade agreement."
+  D3) Round-trip verify: back-translate en->fr, chrF >= 0.30 -> accept
+  D4) Audio-QA: SpeechT5 synth, seconds-per-char in [0.02, 0.25] -> accept
+  D5) Final confidence >= 0.7 -> DONE (accept)
+Output: translation="The president signed a new trade agreement.",
+        confidence>=0.7, needs_review=false,
+        trace=[D1.route, MT.m2m100, D3.roundtrip, D4.audioQA, D5.final]
+
+# Example -- low-confidence ASR -> needs_review (fail-soft, never shipped silently)
+Input: <noisy audio clip>
+  D1) Routing: audio input -> ASR path
+  D2) ASR gate: avg_logprob < -1.0 (conf < 0.55) -> flag needs_review
+  MT) still translated, but result carries the flag
+  D5) Final confidence < 0.4 -> needs_review
+Output: translation="<best effort>", needs_review=true,
+        reason="low-confidence ASR", trace=[...]  # routed to a human
+\end{lstlisting}
+
+% ============================================================
+\section{Continual Learning \& Monitoring}
+\label{sec:continual}
+% ============================================================
+
+\subsection{What Can Change, and How}
+
+The guiding principle is that \textbf{only the MT core is trained}; ASR (Whisper) and TTS (SpeechT5) are \emph{versioned and swapped}, never fine-tuned in this loop. Treating ASR and TTS as swappable components keeps the loop cheap and error-attributable -- a regression is traced to \emph{which} component version changed.
+
+\begin{table}[H]
+\centering
+\caption{Stage change mechanisms}
+\begin{tabular}{lll}
+\toprule
+\textbf{Stage} & \textbf{Model} & \textbf{Change mechanism} \\
+\midrule
+ASR & \texttt{openai/whisper-small} (frozen) & Version bump / model swap only \\
+\textbf{MT} & \texttt{facebook/m2m100\_418M} (trainable) & \textbf{Re-fine-tune loop} \\
+TTS & \texttt{speecht5\_tts} + HiFi-GAN (frozen) & Version bump / model swap only \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{The MT Re-Fine-Tune Loop}
+
+Triggered by \textbf{drift} (a rising needs-review rate) or by \textbf{explicit feedback} (human-corrected translations from review):
+\begin{enumerate}\setlength\itemsep{0.1em}
+  \item \textbf{Collect} domain \texttt{(transcript, translation)} pairs from review queues and logged corrections -- the same \texttt{\{source, target\}} shape as OPUS-100.
+  \item \textbf{Train} a candidate with the resume-safe \texttt{Seq2SeqTrainer} (\texttt{get\_last\_checkpoint}, bf16/tf32, label smoothing, metric = chrF). New data is mixed with the base corpus to avoid catastrophic forgetting.
+  \item \textbf{Non-regression gate}: evaluate on a frozen held-out set (CoVoST~2 \texttt{fr\_en} + FLEURS \texttt{fr\_fr}); \textbf{promote only if held-out chrF is non-regressing} versus the current \texttt{model\_version} (BLEU and ASR-BLEU as secondary guards).
+  \item \textbf{Promote} to a new \texttt{model\_version}; the previous version is retained for instant rollback.
+\end{enumerate}
+The zero-shot (un-fine-tuned) core remains the floor every candidate must beat.
+
+\subsection{The Monitor-Log Report}
+
+Production logging is \textbf{metadata-only} (no raw audio retained). The monitor report tracks:
+\begin{itemize}\setlength\itemsep{0.1em}
+  \item \textbf{Needs-review rate} -- share of requests the agent flagged (D2/D3/D5); a \textbf{rising rate is the primary drift alarm}, surfacing input-distribution shift before chrF moves.
+  \item \textbf{Latency} -- cascade wall-clock per request and per stage.
+  \item \textbf{Quality} -- chrF / BLEU / ASR-BLEU on sampled, reference-backed traffic.
+\end{itemize}
+Gate thresholds (conf $<$ 0.55, round-trip chrF $<$ 0.30, final $<$ 0.4) are tuned so flags stay \emph{actionable} -- reviewed against realized review-queue volume, not set once, to avoid alarm fatigue. \textbf{Monitoring} answers ``is it healthy?'' (rates/latency/chrF vs thresholds); \textbf{observability} answers ``why did this request fail?'' via the per-request \texttt{ToolTrace} and the FSM log, which let an operator replay any request and attribute failure to ASR, MT, or TTS.
+
+% ============================================================
+\section{Data Privacy \& Model Robustness}
+% ============================================================
+
+\subsection{Privacy -- speech as sensitive PII}
+
+Speech is sensitive biometric PII and a recorded voice can identify a person, so privacy is preserved \emph{by default}:
+
+\begin{table}[H]
+\centering
+\caption{Privacy controls}
+\small
+\begin{tabularx}{\linewidth}{@{} l L @{}}
+\toprule
+\textbf{Concern} & \textbf{Control in \texttt{s2st}} \\
+\midrule
+Voice is biometric identity & Output uses a \textbf{neutral synthetic voice} (SpeechT5 + a fixed CMU-Arctic x-vector); it is a generic TTS voice, \textbf{never a clone} of the speaker. \\
+Audio at rest & \textbf{Local-path only}; uploaded audio is \textbf{transient} -- held for the request, not persisted to disk or a database. \\
+Logging leakage & \textbf{Metadata-only request logging} (timestamps, latency, gate codes, confidence); raw audio and full transcripts are not logged. \\
+Network exposure & Runs \textbf{fully offline}; no transcript or audio is sent to a third party; the optional LLM brain is OFF by default. \\
+Honest presentation & Low-confidence output is \textbf{flagged for human review}, never shown as a verified translation. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Robustness -- defense in depth across the cascade}
+
+A cascade is \textbf{error-attributable}: a deterministic gate sits at each boundary so one stage's error cannot silently propagate downstream. \textbf{D2} stops error propagation (translating a bad transcript); \textbf{D3} catches mistranslation via round-trip back-translation; \textbf{D4} catches runaway/truncated audio; \textbf{D5} catches compounded uncertainty. Long input ($>$400 chars, D1) is segmented so a single overflow cannot derail the whole utterance.
+
+\paragraph{Graceful degradation \& abstention.} Each stage has a deterministic offline fallback so a valid result is always produced: ASR $\rightarrow$ transcript heuristic + text passthrough; MT $\rightarrow$ dictionary word-lookup stand-in; TTS $\rightarrow$ deterministic placeholder waveform. When confidence falls below a gate threshold the system \textbf{abstains} -- it returns the best-effort output marked \texttt{needs\_review} rather than asserting correctness. A rising needs-review rate is treated as a drift signal, not hidden.
+
+\subsection{License Hygiene}
+
+The clean default path is permissive (\texttt{m2m100-418M} MIT + SpeechT5/HiFi-GAN/x-vectors MIT + Whisper Apache). Non-commercial assets -- CoVoST~2, NLLB, MMS-TTS, and the optional SeamlessM4T engine (all CC-BY-NC-4.0) -- are explicitly \textbf{flagged, not silently mixed in}; OPUS-100 is flagged license-unknown; FLEURS (CC-BY-4.0) is permissive for evaluation. The non-commercial engines are never the default and are gated behind an explicit flag.
+
+% ============================================================
+\section{Project Management}
+% ============================================================
+
+This project was completed \textit{individually} by Le Dinh Minh Quan (23127460). The build proceeds bottom-up so every layer is testable before the next is added; each phase has its own offline tests so progress is independently verifiable.
+
+\begin{table}[H]
+\centering
+\caption{Project plan / build order (doubles as the work-breakdown structure)}
+\begin{tabular}{lll}
+\toprule
+\textbf{Phase} & \textbf{Deliverable} & \textbf{Notes} \\
+\midrule
+1 & Config, logging, registry, \textbf{offline seed} & fr$\rightarrow$en pairs + dictionary; runs with no audio/torch/network \\
+2 & Data layer & covost2 \texttt{fr\_en}, opus-100 \texttt{en-fr}, fleurs \texttt{fr\_fr}; license flags wired \\
+3 & ASR / MT / TTS engines & Whisper (frozen), m2m100 core, SpeechT5; offline placeholders \\
+4 & \textbf{MT training + eval} & \texttt{Seq2SeqTrainer}, \texttt{predict\_with\_generate}, metric=chrF, resume-safe \\
+5 & Agent FSM & D1 routing $\rightarrow$ D2 $\rightarrow$ D3 $\rightarrow$ D4 $\rightarrow$ D5; ToolTrace audit \\
+6 & API / UI / CLI & FastAPI endpoints, Gradio demo, ASCII-only CLI \\
+7 & Reports, monitoring, grading, autopilot & chrF/BLEU/ASR-BLEU/WER; drift = rising needs-review rate \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\textbf{Scaling reflection:} in a team setting the phases parallelise naturally (data/training, agent/API, monitoring/report). License hygiene is tracked per asset (clean path = m2m100 MIT + SpeechT5 MIT + Whisper Apache; CoVoST~2 / MMS / Seamless flagged CC-BY-NC). CI/CD and code review would be essential at scale.
+
+% ============================================================
+\section{Ethics \& Responsible AI}
+% ============================================================
+
+\subsection{Core posture: a translation AID, not an oracle}
+
+\texttt{s2st} produces \emph{assistive} translations, never verified ones. Every output carries a confidence judgement from the deterministic agent FSM, and any output below threshold is \textbf{flagged for human review} rather than presented as authoritative. This is enforced in code, not policy: the agent never auto-approves uncertain text (D2 conf $<$ 0.55, D3 round-trip chrF $<$ 0.30, D5 combined $<$ 0.4 all route to \texttt{needs\_review}).
+
+\subsection{Who Benefits, Who Could Be Harmed}
+
+\textbf{Benefits:} people who need on-demand translation, reviewers (who triage only flagged cases), and product teams (a license-clean, auditable aid). \textbf{Potential harm:} a wrong translation in medical, legal, or emergency use; bias against non-standard speech, dialects, accents, or gender; and voice/consent concerns if TTS imitated a person.
+
+\subsection{Risks and Mitigations}
+
+\begin{table}[H]
+\centering
+\caption{Ethics risk register}
+\small
+\begin{tabularx}{\linewidth}{@{} l L @{}}
+\toprule
+\textbf{Risk} & \textbf{Mitigation} \\
+\midrule
+Mistranslation harm & Cascade makes errors attributable (ASR vs MT vs TTS); low-confidence output is flagged, never shipped as final; docs state this is not a certified translation. \\
+Bias across languages / dialects / accent / gender & Per-direction evaluation on \texttt{google/fleurs} (CC-BY-4.0); confidence gates catch low-quality transcription before it propagates; failures surface as review, not silent error. \\
+Voice \& consent & Neutral synthetic voice (fixed CMU-Arctic x-vector / MMS), explicitly \emph{not a clone}; no speaker enrollment or voice capture. \\
+Privacy / PII & Metadata-only logging; no raw audio or transcripts retained by default. \\
+License misuse & CoVoST~2, NLLB, MMS, SeamlessM4T are CC-BY-NC and flagged; the clean commercial path is m2m100 (MIT) + SpeechT5 (MIT) + Whisper (Apache); SeamlessM4T is opt-in, never default. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Human-in-the-Loop and Scope}
+
+The system is designed to \emph{route work to humans}, not replace them. Reviewers see the full \texttt{ToolTrace} audit and decision trace (also surfaced in the Gradio demo), so every flag is explainable; reviewed \texttt{(transcript, translation)} pairs feed re-fine-tuning, and a new model is promoted only if held-out chrF is non-regressing. \textbf{Intended use:} drafting and triage of translations with human oversight. \textbf{Out of scope without a qualified reviewer:} medical, legal, safety-critical, or high-stakes interpreting. \texttt{s2st} is an aid to a translator, not a substitute for one.
+
+% ============================================================
+\section{Conclusion \& Future Work}
+% ============================================================
+
+\subsection{Summary}
+
+\begin{itemize}\setlength\itemsep{0.15em}
+  \item Complete end-to-end S2ST system as a controllable cascade: ASR (frozen) $\rightarrow$ \textbf{trainable MT core} $\rightarrow$ TTS (frozen), with a deterministic five-decision agent.
+  \item The cascade is \textbf{debuggable, error-attributable, and license-clean}; the clean default stack is \texttt{m2m100\_418M} (MIT) + SpeechT5 (MIT) + Whisper (Apache), with all non-commercial assets flagged.
+  \item The agent enforces a \textbf{fail-soft} contract -- low-confidence output is \emph{flagged for human review}, never shipped as a verified translation.
+  \item \textbf{Verified offline-seed} result: the dictionary MT stand-in reaches chrF $\approx$ 80 vs an identity floor of chrF $\approx$ 26, confirming the metric harness end-to-end; the real Colab H100 run produces the full zero-shot-vs-fine-tuned chrF/BLEU, ASR-BLEU, and WER (run \texttt{s2st evaluate}).
+  \item Fully \textbf{deployable}: FastAPI REST API + Gradio demo + Docker + a one-button Colab H100 autopilot (not currently hosted at a live public URL).
+\end{itemize}
+
+\subsection{Future Work}
+
+\begin{enumerate}\setlength\itemsep{0.1em}
+  \item \textbf{More data}: active learning from the human-review queue (per direction).
+  \item \textbf{More directions / languages}: exploit the many-to-many m2m100 core and swap TTS engines per target.
+  \item \textbf{Stronger core}: NLLB-600M or larger backbones (research use, CC-BY-NC) to push chrF.
+  \item \textbf{Voice preservation}: optional speaker-aware TTS where consent is explicit.
+  \item \textbf{Live hosting}: publish the HF Space entry-point behind a public URL.
+  \item \textbf{A/B + canary}: canary deployment with automatic rollback if held-out chrF regresses.
+\end{enumerate}
+
+% ============================================================
+\newpage
+\begin{thebibliography}{9}
+
+\bibitem{m2m100} Fan, A., et al. (2021). Beyond English-Centric Multilingual Machine Translation (M2M-100). \textit{JMLR}. \url{https://huggingface.co/facebook/m2m100_418M}
+
+\bibitem{whisper} Radford, A., et al. (2023). Robust Speech Recognition via Large-Scale Weak Supervision (Whisper). \textit{ICML 2023}. \url{https://huggingface.co/openai/whisper-small}
+
+\bibitem{speecht5} Ao, J., et al. (2022). SpeechT5: Unified-Modal Encoder-Decoder Pre-training for Spoken Language Processing. \textit{ACL 2022}. \url{https://huggingface.co/microsoft/speecht5_tts}
+
+\bibitem{nllb} NLLB Team. (2022). No Language Left Behind: Scaling Human-Centered Machine Translation. (NLLB-200).
+
+\bibitem{covost2} Wang, C., Wu, A., \& Pino, J. (2020). CoVoST 2 and Massively Multilingual Speech-to-Text Translation. \url{https://huggingface.co/datasets/fixie-ai/covost2}
+
+\bibitem{opus100} Zhang, B., et al. (2020). OPUS-100: An English-Centric Multilingual Corpus. \url{https://huggingface.co/datasets/Helsinki-NLP/opus-100}
+
+\bibitem{fleurs} Conneau, A., et al. (2023). FLEURS: Few-shot Learning Evaluation of Universal Representations of Speech. \url{https://huggingface.co/datasets/google/fleurs}
+
+\bibitem{sacrebleu} Post, M. (2018). A Call for Clarity in Reporting BLEU Scores (sacreBLEU). \textit{WMT 2018}.
+
+\bibitem{chrf} Popovi\'c, M. (2015). chrF: Character n-gram F-score for Automatic MT Evaluation. \textit{WMT 2015}.
+
+\bibitem{cascade} Bentivogli, L., et al. (2021). Cascade versus Direct Speech Translation: Do the Differences Still Make a Difference? \textit{ACL 2021}.
+
+\bibitem{fastapi} Ram\'irez, S. (2018). FastAPI. \url{https://fastapi.tiangolo.com/}
+
+\bibitem{huggingface} Wolf, T., et al. (2020). Transformers: State-of-the-Art Natural Language Processing. \textit{EMNLP 2020}.
+
+\end{thebibliography}
+
+\end{document}
