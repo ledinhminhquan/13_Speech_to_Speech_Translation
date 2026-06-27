@@ -1,0 +1,35 @@
+# Inference / serving config. Loads the trained MT core + the pretrained ASR/TTS.
+project_title: Speech-to-Speech Translation System
+author: Le Dinh Minh Quan
+student_id: "23127460"
+
+data:
+  src_lang: fr
+  tgt_lang: en
+  use_hf: true
+
+asr:
+  model: openai/whisper-small
+  language: fr
+  enabled: true
+
+mt:
+  base_model: facebook/m2m100_418M
+  src_lang: fr
+  tgt_lang: en
+  num_beams: 4
+
+tts:
+  backend: auto
+  sample_rate: 16000
+
+agent:
+  asr_min_confidence: 0.55
+  verify_enabled: true
+  verify_min_chrf: 0.30
+  min_final_confidence: 0.4
+  llm_fallback_enabled: false   # set true + S2ST_LLM_API_KEY for the QA-note brain
+
+serving:
+  model_version: v1
+  log_requests: true

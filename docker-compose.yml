@@ -1,0 +1,31 @@
+services:
+  s2st-api:
+    build: .
+    image: s2st:latest
+    ports:
+      - "8000:8000"   # REST API (+ /ui demo)
+    environment:
+      - S2ST_ARTIFACTS_DIR=/data/artifacts
+      - HF_HOME=/data/hf_cache
+      - S2ST_INFER_CONFIG=/app/configs/infer.yaml
+      # - S2ST_LLM_API_KEY=...   # optional QA-note brain (off by default)
+    volumes:
+      - s2st-data:/data
+    restart: unless-stopped
+
+  s2st-demo:
+    build: .
+    image: s2st:latest
+    command: ["python", "app/gradio_app.py"]
+    ports:
+      - "7860:7860"
+    environment:
+      - S2ST_ARTIFACTS_DIR=/data/artifacts
+      - HF_HOME=/data/hf_cache
+      - PORT=7860
+    volumes:
+      - s2st-data:/data
+    restart: unless-stopped
+
+volumes:
+  s2st-data:

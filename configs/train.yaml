@@ -1,0 +1,59 @@
+# Training config for the MT core (the only trainable stage). Default fr->en.
+project_title: Speech-to-Speech Translation System
+author: Le Dinh Minh Quan
+student_id: "23127460"
+
+data:
+  st_dataset: fixie-ai/covost2      # CC-BY-NC (non-commercial flag); self-contained mirror
+  st_config: fr_en
+  src_text_col: sentence
+  tgt_text_col: translation
+  mt_dataset: Helsinki-NLP/opus-100  # license unknown (flag); text MT corpus
+  mt_config: en-fr
+  eval_dataset: google/fleurs        # CC-BY-4.0 (permissive)
+  src_lang: fr
+  tgt_lang: en
+  use_hf: true
+  max_train_samples: 40000
+  max_eval_samples: 2000
+  seed: 42
+
+asr:
+  model: openai/whisper-small        # Apache, multilingual; -large-v3 on H100
+  chunk_length_s: 30
+  language: fr
+  enabled: true
+
+mt:
+  base_model: facebook/m2m100_418M   # MIT, many-to-many. alt nllb-200-distilled-600M (CC-BY-NC flag)
+  src_lang: fr
+  tgt_lang: en
+  max_source_length: 128
+  max_target_length: 128
+  num_beams: 4
+  num_train_epochs: 3
+  learning_rate: 3.0e-5
+  per_device_train_batch_size: 16
+  weight_decay: 0.01
+  warmup_ratio: 0.05
+  label_smoothing: 0.1
+  bf16: true
+  fp16: false
+  tf32: true
+  eval_steps: 500
+  save_steps: 500
+  seed: 42
+
+tts:
+  backend: auto                      # auto -> speecht5 (MIT, English out) -> placeholder
+  sample_rate: 16000
+
+agent:
+  long_char_threshold: 400
+  asr_min_confidence: 0.55
+  verify_enabled: true
+  verify_min_chrf: 0.30
+  audio_min_sec_per_char: 0.02
+  audio_max_sec_per_char: 0.25
+  min_final_confidence: 0.4
+  llm_fallback_enabled: false

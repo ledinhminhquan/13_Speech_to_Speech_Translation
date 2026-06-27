@@ -1,0 +1,59 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "s2st"
+version = "1.0.0"
+description = "Speech-to-Speech Translation — a controllable cascade (Whisper ASR -> a trainable MT core -> SpeechT5 TTS) orchestrated by a deterministic quality-gating agent (D1-D5)"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Le Dinh Minh Quan" }]
+keywords = ["nlp", "speech-to-speech", "translation", "machine-translation", "asr", "tts",
+            "whisper", "m2m100", "speecht5", "cascade", "agent"]
+
+# Core deps only — the package, the dictionary MT baseline, the text-passthrough ASR,
+# the placeholder TTS, the agent, and the metrics all run with just these (no torch).
+# Heavy ML / audio / serving libs are extras, imported lazily, so `pip install -e .`
+# never forces torch and CI runs the test-suite download-free.
+dependencies = [
+    "numpy>=1.23",
+    "pyyaml>=6.0",
+    "pydantic>=2.0",
+    "scikit-learn>=1.2",
+    "joblib>=1.3",
+]
+
+[project.optional-dependencies]
+ml = ["torch>=2.1", "transformers>=4.40", "datasets>=2.18", "accelerate>=0.30", "sentencepiece>=0.1.99", "sacrebleu>=2.3"]
+audio = ["soundfile>=0.12", "librosa>=0.10"]
+api = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "gradio>=4.0", "python-multipart>=0.0.9"]
+report = ["reportlab>=4.0", "python-pptx>=0.6.23", "matplotlib>=3.7"]
+dev = ["pytest>=7.4", "ruff>=0.4"]
+all = [
+    "torch>=2.1", "transformers>=4.40", "datasets>=2.18", "accelerate>=0.30", "sentencepiece>=0.1.99", "sacrebleu>=2.3",
+    "soundfile>=0.12", "librosa>=0.10",
+    "fastapi>=0.110", "uvicorn[standard]>=0.29", "gradio>=4.0", "python-multipart>=0.0.9",
+    "reportlab>=4.0", "python-pptx>=0.6.23", "matplotlib>=3.7",
+]
+
+[project.scripts]
+s2st = "s2st.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+s2st = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
